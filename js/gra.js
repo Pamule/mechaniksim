@@ -6,7 +6,7 @@ const dzien = t => { const d = new Date(t); return `${d.getFullYear()}-${d.getMo
 
 export function nowaGra(t) {
   const s = {
-    v: 1, idGry: Math.random().toString(36).slice(2) + t.toString(36), utworzona: t, ostatnio: t,
+    v: 2, idGry: Math.random().toString(36).slice(2) + t.toString(36), utworzona: t, ostatnio: t,
     monety: 0, zarobione: 0, klucze: 3, n2o: 0, exp: 0, poziom: 1, gwiazdki: 0, klienci: 0, klikniecia: 0,
     opcje: Array(12).fill(0), rekordOpcji: 0, kupionaPiata: false, bonusResetu: 0, resety: 0,
     budynki: { warsztat: 1, garaz: 1, sklep: 1, dom: 1 }, budowy: {},
@@ -48,9 +48,12 @@ export const mnoznik = s => (1 + bonusWarsztatu(s.budynki.warsztat) / 100) * (1 
   * (1 + bonus(s, 'zarobek')) * (1 + (s.poziom - 1) / 100);
 export const progi = l => D.PROGI_X2.filter(p => l >= p).length;
 export const zyskOpcji = (i, l) => D.OPCJE[i].zysk * l * 2 ** progi(l);
-export const naSekunde = s => s.opcje.reduce((a, l, i) => a + zyskOpcji(i, l), 0) * mnoznik(s);
 export const nitro = (s, t) => s.nitroDo > t ? D.NITRO.mnoznik : 1;
-export const zaKlik = (s, t) => (mnoznik(s) + naSekunde(s) * 0.04) * (1 + bonus(s, 'klik')) * nitro(s, t);
+export const zaKlienta = (s, t = Infinity) => (D.KLIENT_START + s.opcje.reduce((a, l, i) => a + zyskOpcji(i, l), 0)) * mnoznik(s) * nitro(s, t);
+export const tempo = s => s.opcje.some(Boolean) ? 1 + bonus(s, 'tempo') : 0;   // praca na sekundę bez klikania
+export const silaKliku = s => 1 + bonus(s, 'klik');                             // praca za kliknięcie
+export const czasKlienta = s => D.pracaKlienta(s.poziom) / (tempo(s) || 1);     // sekundy na klienta bez klikania
+export const naSekunde = s => tempo(s) ? zaKlienta(s) / czasKlienta(s) : 0;     // średnio, do nagród i zarobku offline
 export const limitOffline = s => D.limitOffline(s.budynki.dom);
 export const ranga = l => D.RANGI.filter(r => l >= r[0]).at(-1)[1];
 
@@ -61,18 +64,19 @@ function dodajExp(s, ile) {
 }
 
 // ---------- naprawy ----------
-// zwraca premię, jeśli klient właśnie został obsłużony
+// pieniądze wpadają dopiero, gdy pasek klienta dojdzie do końca
 function pracuj(s, ile, t, reczna) {
-  const k = s.klient;
-  k.praca += ile; if (reczna) k.kliki += ile;
-  const cel = D.pracaKlienta(s.poziom);
-  if (k.praca < cel) return null;
-  const premia = zaKlik(s, t) * 6 * (1 + bonus(s, 'klient')), gw = 3 + Math.round(2 * Math.min(1, k.kliki / cel));
-  zarob(s, premia); dodajExp(s, 5); s.klienci++; s.gwiazdki += gw;
-  let klucz = 0;
-  if (s.dzis.klucze < D.KLUCZE_Z_NAPRAW && Math.random() < 0.03) { klucz = 1; s.klucze++; s.dzis.klucze++; }
-  s.klient = { nazwa: D.NAZWY_NAPRAW[los(0, D.NAZWY_NAPRAW.length - 1)], praca: 0, kliki: 0 };
-  return { premia, gwiazdki: gw, klucz };
+  s.klient.praca += ile; if (reczna) s.klient.kliki += ile;
+  let w = null;
+  for (let cel; s.klient.praca >= (cel = D.pracaKlienta(s.poziom));) {
+    const zysk = zaKlienta(s, t), reszta = s.klient.praca - cel;
+    w ??= { ilu: 0, zysk: 0, klucz: 0 };
+    s.klienci++; s.gwiazdki += 3 + Math.round(2 * Math.min(1, s.klient.kliki / cel));
+    zarob(s, zysk); dodajExp(s, 5); w.ilu++; w.zysk += zysk;
+    if (s.dzis.klucze < D.KLUCZE_Z_NAPRAW && Math.random() < 0.03) { w.klucz++; s.klucze++; s.dzis.klucze++; }
+    s.klient = { nazwa: D.NAZWY_NAPRAW[los(0, D.NAZWY_NAPRAW.length - 1)], praca: reszta, kliki: 0 };
+  }
+  return w;
 }
 
 const zeton = { ile: D.KLIKI_NA_SEKUNDE, od: 0 }; // hamulec na autoklikery
@@ -80,9 +84,8 @@ export function klik(s, t) {
   zeton.ile = Math.min(D.KLIKI_NA_SEKUNDE, zeton.ile + Math.max(0, t - zeton.od) / 1000 * D.KLIKI_NA_SEKUNDE); zeton.od = t;
   if (zeton.ile < 1) return null;
   zeton.ile--;
-  const ile = zaKlik(s, t);
-  zarob(s, ile); s.klikniecia++;
-  return { ile, klient: pracuj(s, 1, t, true) };
+  s.klikniecia++;
+  return { klient: pracuj(s, silaKliku(s), t, true) };
 }
 
 // ---------- upływ czasu ----------
@@ -90,15 +93,14 @@ export function klik(s, t) {
 export function uplyw(s, t) {
   nowyDzien(s, t);
   const sek = Math.max(0, (t - s.ostatnio) / 1000);
-  let raport = null;
+  let raport = null, klient = null;
   if (sek > 60) {
     const liczone = Math.min(sek, limitOffline(s));
     const ile = naSekunde(s) * liczone * D.OFFLINE_WYDAJNOSC * (1 + bonus(s, 'offline'));
     zarob(s, ile);
     if (ile > 0) raport = { sek, liczone, ile };
   } else if (sek > 0) {
-    zarob(s, naSekunde(s) * sek * nitro(s, t));
-    if (s.opcje[0]) pracuj(s, sek, t, false);
+    klient = pracuj(s, sek * tempo(s), t, false);
   }
   s.ostatnio = Math.max(s.ostatnio, t);
 
@@ -111,17 +113,17 @@ export function uplyw(s, t) {
   for (const b in s.budowy) if (s.budowy[b].do <= t) { s.budynki[b]++; delete s.budowy[b]; gotowe.push(b); if (b === 'garaz') { s.oferty = []; } }
   if (s.szkolenie && s.szkolenie.do <= t) { s.pracownicy[s.szkolenie.i]++; gotowe.push('pracownik'); s.szkolenie = null; }
   uzupelnijOferty(s);
-  return { raport, gotowe };
+  return { raport, gotowe, klient };
 }
 
 // ---------- opcje warsztatu ----------
 export const kosztOpcji = (i, l, ile = 1) => D.OPCJE[i].koszt * D.WZROST_OPCJI ** l * (D.WZROST_OPCJI ** ile - 1) / (D.WZROST_OPCJI - 1);
-export function brakOpcji(s, i) { // czego brakuje do odblokowania
-  if (s.opcje[i] > 0) return null;
-  if (s.budynki.garaz < D.OPCJE[i].garaz) return `Wymaga: garaż ${D.OPCJE[i].garaz} poziom`;
-  if (i > 0 && s.opcje[i - 1] < D.WYMAGANA_POPRZEDNIA) return `Wymaga: ${D.OPCJE[i - 1].nazwa} ${D.WYMAGANA_POPRZEDNIA} poziom`;
-  return null;
+// lista wymagań opcji: [{ co, trzeba, jest, ok }]; kupiona opcja zostaje odblokowana
+export function wymagania(s, i) {
+  const jest = { poprzednia: s.opcje[i - 1], mechanik: s.poziom, ekipa: s.pracownicy.filter(Boolean).length, ...s.budynki };
+  return Object.entries(D.OPCJE[i].wymaga).map(([co, trzeba]) => ({ co, trzeba, jest: jest[co], ok: jest[co] >= trzeba }));
 }
+export const zamknieta = (s, i) => !s.opcje[i] && wymagania(s, i).some(w => !w.ok);
 export function ileKupic(s, i, tryb) { // tryb: 1, 10 albo 'max'
   const l = s.opcje[i], wolne = D.MAX_OPCJA - l;
   if (tryb !== 'max') return Math.min(tryb, wolne);
@@ -130,7 +132,7 @@ export function ileKupic(s, i, tryb) { // tryb: 1, 10 albo 'max'
 }
 export function kupOpcje(s, i, tryb) {
   const ile = ileKupic(s, i, tryb), koszt = kosztOpcji(i, s.opcje[i], ile);
-  if (ile < 1 || brakOpcji(s, i) || s.monety < koszt) return false;
+  if (ile < 1 || zamknieta(s, i) || s.monety < koszt) return false;
   s.monety -= koszt; s.opcje[i] += ile;
   s.rekordOpcji = Math.max(s.rekordOpcji, s.opcje[i]); if (i === 4) s.kupionaPiata = true;
   return true;
@@ -168,7 +170,8 @@ export function pomin(s, co, t) {
 
 // ---------- sklep ----------
 export const dostepnaCzesc = (s, i) => s.budynki.sklep >= i + 1;
-export const cenaCzesci = (s, i, ile = 1) => Math.round(D.CZESCI[i].cena * (1 - znizkaSklepu(s.budynki.sklep) / 100) * (1 - bonus(s, 'czesci'))) * ile;
+export const cenaBezZnizki = (s, i) => D.CZESCI[i].cena * D.WZROST_CEN ** (s.budynki.warsztat - 1);
+export const cenaCzesci = (s, i, ile = 1) => Math.round(cenaBezZnizki(s, i) * (1 - znizkaSklepu(s.budynki.sklep) / 100) * (1 - bonus(s, 'czesci'))) * ile;
 export function kupCzesc(s, i, ile) {
   const c = cenaCzesci(s, i, ile);
   if (!dostepnaCzesc(s, i) || s.monety < c) return false;
@@ -183,13 +186,13 @@ export function otworzSkrzynke(s, typ, t) {
   const n = { monety: 0, exp: 0, klucze: 0, n2o: 0, czesci: {} };
   const maxCz = Math.min(11, s.budynki.sklep); // najwyżej o jedną lepsza niż w sklepie
   const daj = (klasa, ile) => { // części z danej klasy, a gdy gracz jest za wcześnie, najlepsze dostępne
-    const pula = D.CZESCI.map((c, i) => i).filter(i => D.CZESCI[i].klasa === klasa && i <= Math.max(maxCz, klasa * 4 > 8 ? 10 : klasa * 4));
+    const pula = D.CZESCI.map((c, i) => i).filter(i => D.CZESCI[i].klasa === klasa && i <= Math.max(maxCz, klasa * 3));
     for (let j = 0; j < ile; j++) { const i = pula[los(0, pula.length - 1)]; n.czesci[i] = (n.czesci[i] || 0) + 1; }
   };
   const ips = naSekunde(s), ep = bonus(s, 'epickie'), r = Math.random();
   if (typ === 'podstawowa') {
-    n.monety = Math.max(100, ips * 300); n.exp = 20 + 2 * s.poziom; n.klucze = los(1, 5); daj(0, los(5, 10));
-    if (r < 0.02 + ep) daj(2, 1);
+    n.monety = Math.max(50, ips * 300); n.exp = 20 + 2 * s.poziom; n.klucze = los(1, 2); daj(0, los(5, 10));
+    if (r < 0.02 + ep) daj(2, 1); else if (r < 0.2 + ep) daj(1, 1);
   } else if (typ === 'zaawansowana') {
     n.monety = Math.max(1000, ips * 1800); n.exp = 60 + 6 * s.poziom; n.n2o = los(20, 40); daj(1, los(3, 6));
     if (r < 0.1 + ep) daj(2, los(1, 2));
@@ -214,9 +217,9 @@ export function uzupelnijOferty(s) {
   }
 }
 export function nagrodaZlecenia(s, o) {
-  const z = D.ZLECENIA[o.typ], g = s.budynki.garaz, czesci = Object.entries(o.czesci).reduce((a, [i, n]) => a + D.CZESCI[i].cena * n, 0);
+  const z = D.ZLECENIA[o.typ], g = s.budynki.garaz, czesci = Object.entries(o.czesci).reduce((a, [i, n]) => a + cenaBezZnizki(s, i) * n, 0);
   return {
-    monety: (Math.max(40 * g * g * z.energia, naSekunde(s) * z.czas) * o.premia + czesci * 1.5) * (1 + bonusGarazu(g) / 100) * (1 + bonus(s, 'garaz')),
+    monety: Math.max(6 * g * g * z.energia, naSekunde(s) * z.czas) * o.premia * (1 + bonusGarazu(g) / 100) * (1 + bonus(s, 'garaz')) + czesci * 1.2, // zużyte części zwracają się z górką
     exp: Math.round(z.energia * 6 * (1 + bonusGarazu(g) / 100)), n2o: Math.round(z.energia * (1 + bonus(s, 'n2o'))), klucze: o.klucze,
   };
 }

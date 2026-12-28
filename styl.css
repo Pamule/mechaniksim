@@ -36,9 +36,9 @@ img{display:block;-webkit-user-drag:none;user-select:none;-webkit-user-select:no
 
 #ekran{flex:1;padding:12px 12px 24px}
 #menu{position:sticky;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(5,1fr);background:var(--kontur);gap:2px;padding-top:3px;padding-bottom:env(safe-area-inset-bottom)}
-#menu button{border:0;background:var(--blat);padding:12px 2px;font-weight:700;font-size:.95rem;position:relative}
+#menu button{border:0;background:var(--blat);padding:14px 1px;font-weight:700;font-size:clamp(.78rem,3.5vw,.98rem);position:relative}
 #menu button[aria-current=page]{background:var(--szafka)}
-#menu .znak{position:absolute;top:6px;right:8px;width:11px;height:11px;border-radius:50%;background:var(--lampa);border:2px solid var(--kontur)}
+#menu .znak{position:absolute;top:4px;right:5px;width:11px;height:11px;border-radius:50%;background:var(--lampa);border:2px solid var(--kontur)}
 
 .guz{border:3px solid var(--kontur);border-radius:12px;background:var(--lampa);color:#201500;font-weight:700;padding:8px 14px;min-height:46px;box-shadow:inset 0 -4px 0 #0003;line-height:1.15}
 .guz:active:not(:disabled){box-shadow:inset 0 3px 0 #0003;transform:translateY(1px)}
@@ -48,16 +48,16 @@ img{display:block;-webkit-user-drag:none;user-select:none;-webkit-user-select:no
 .guz small{display:block;font-weight:600;font-size:.82rem}
 .rzad{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.rzad>.guz{flex:1 1 auto}
 
-.mapa{position:relative;border:3px solid var(--kontur);border-radius:14px;overflow:hidden;background:#7fae4a}
-.mapa img{width:100%;aspect-ratio:1170/600;object-fit:cover}
-.mapa button{position:absolute;border:0;background:none;padding:0;border-radius:12px}
-.mapa button span{position:absolute;left:50%;bottom:0;transform:translateX(-50%);background:var(--kontur);color:#fff;font-weight:700;font-size:clamp(.72rem,2.4vw,1rem);padding:3px 8px;border-radius:7px;white-space:nowrap}
-.mapa button:hover span,.mapa button:focus-visible span{background:var(--szafka)}
 .siatka{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr))}
 .karta{background:var(--blat);border:3px solid var(--kontur);border-radius:14px;padding:10px;display:grid;grid-template-columns:64px 1fr auto;gap:4px 12px;align-items:center}
 .karta>img{width:64px;height:64px;object-fit:cover;object-position:top;border-radius:9px;border:2px solid var(--kontur);background:#222}
 .karta .caly{grid-column:1/-1}.karta.zamknieta>img{filter:grayscale(1) brightness(.6)}
 .karta .guz{min-width:96px}
+.wymagania{list-style:none;padding:0;margin-top:4px;display:flex;flex-wrap:wrap;gap:6px}
+.wymagania li{background:var(--kontur);border-radius:7px;padding:3px 8px;font-size:.88rem;color:#ffb0a8}
+.wymagania li.ok{color:#a4f09b}
+.k0{--k:#b4c3d4}.k1{--k:#62b6ff}.k2{--k:#cf9bff}.k3{--k:var(--lampa)}
+.klasa{color:var(--k);margin:16px 0 8px}.karta.k0>img,.karta.k1>img,.karta.k2>img,.karta.k3>img{border-color:var(--k)}
 .budynek{background:var(--blat);border:3px solid var(--kontur);border-radius:14px;padding:12px;margin-top:12px}
 .budynek .glowa{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
 .budynek .pasek{margin:8px 0}.budynek p{margin:4px 0 8px}

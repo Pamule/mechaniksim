@@ -4,47 +4,51 @@
 export const MAX_OPCJA = 200;
 export const PROGI_X2 = [25, 50, 100, 150, 200]; // na tych poziomach opcja zarabia 2x więcej
 
-// zysk = monety na sekundę za 1 poziom, garaz = wymagany poziom garażu
+// zysk = monety za klienta za każdy poziom opcji
+// wymaga: czego trzeba, żeby odblokować opcję (poprzednia = poziom opcji wyżej,
+// mechanik = poziom mechanika, ekipa = liczba zatrudnionych, reszta = poziomy budynków)
 export const OPCJE = [
-  { nazwa: 'Podstawowa diagnostyka', zysk: 1,      koszt: 15, garaz: 1 },
-  { nazwa: 'Wymiana olejów i filtrów', zysk: 8,    koszt: 150, garaz: 1 },
-  { nazwa: 'Naprawa silnika',        zysk: 47,     koszt: 2500, garaz: 1 },
-  { nazwa: 'Regulacja zawieszenia',  zysk: 260,    koszt: 45000, garaz: 1 },
-  { nazwa: 'Serwis hamulców',        zysk: 1.4e3,  koszt: 800000, garaz: 2 },
-  { nazwa: 'Elektronika pojazdu',    zysk: 7.8e3,  koszt: 1.5e07, garaz: 3 },
-  { nazwa: 'Kalibracja turbo',       zysk: 44e3,   koszt: 3.2e08, garaz: 4 },
-  { nazwa: 'Naprawa skrzyni biegów', zysk: 260e3,  koszt: 7.5e09, garaz: 5 },
-  { nazwa: 'Serwis klimatyzacji',    zysk: 1.6e6,  koszt: 1.7e11, garaz: 6 },
-  { nazwa: 'Tuning nadwozia',        zysk: 10e6,   koszt: 4e12, garaz: 7 },
-  { nazwa: 'Programowanie ECU',      zysk: 65e6,   koszt: 8.5e13, garaz: 8 },
-  { nazwa: 'Serwis 24/7',            zysk: 430e6,  koszt: 1.8e15, garaz: 9 },
+  { nazwa: 'Podstawowa diagnostyka',   zysk: 2,      koszt: 15,     wymaga: {} },
+  { nazwa: 'Wymiana olejów i filtrów', zysk: 14,     koszt: 250,    wymaga: { poprzednia: 10, warsztat: 5 } },
+  { nazwa: 'Naprawa silnika',          zysk: 85,     koszt: 3e3,    wymaga: { poprzednia: 10, warsztat: 8, sklep: 2 } },
+  { nazwa: 'Regulacja zawieszenia',    zysk: 480,    koszt: 35e3,   wymaga: { poprzednia: 15, warsztat: 11, sklep: 3, garaz: 2 } },
+  { nazwa: 'Serwis hamulców',          zysk: 2.6e3,  koszt: 400e3,  wymaga: { poprzednia: 15, warsztat: 14, sklep: 4, garaz: 3, dom: 2 } },
+  { nazwa: 'Elektronika pojazdu',      zysk: 14e3,   koszt: 4.5e6,  wymaga: { poprzednia: 20, warsztat: 17, sklep: 5, garaz: 4, dom: 3, mechanik: 10 } },
+  { nazwa: 'Kalibracja turbo',         zysk: 78e3,   koszt: 55e6,   wymaga: { poprzednia: 20, warsztat: 20, sklep: 6, garaz: 5, dom: 4, mechanik: 15 } },
+  { nazwa: 'Naprawa skrzyni biegów',   zysk: 430e3,  koszt: 700e6,  wymaga: { poprzednia: 25, warsztat: 23, sklep: 8, garaz: 6, dom: 5, mechanik: 25, ekipa: 4 } },
+  { nazwa: 'Serwis klimatyzacji',      zysk: 2.4e6,  koszt: 9e9,    wymaga: { poprzednia: 25, warsztat: 26, sklep: 9, garaz: 8, dom: 6, mechanik: 35, ekipa: 5 } },
+  { nazwa: 'Tuning nadwozia',          zysk: 13e6,   koszt: 120e9,  wymaga: { poprzednia: 30, warsztat: 30, sklep: 11, garaz: 9, dom: 8, mechanik: 50, ekipa: 6 } },
+  { nazwa: 'Programowanie ECU',        zysk: 75e6,   koszt: 1.6e12, wymaga: { poprzednia: 30, warsztat: 34, sklep: 13, garaz: 11, dom: 9, mechanik: 70, ekipa: 7 } },
+  { nazwa: 'Serwis 24/7',              zysk: 420e6,  koszt: 22e12,  wymaga: { poprzednia: 40, warsztat: 38, sklep: 15, garaz: 12, dom: 10, mechanik: 90, ekipa: 9 } },
 ];
 export const WZROST_OPCJI = 1.15;
-export const WYMAGANA_POPRZEDNIA = 10; // poziom poprzedniej opcji
+export const KLIENT_START = 3; // tyle płaci klient bez żadnej opcji
 
-export const KLASY = ['Podstawowe', 'Zaawansowane', 'Epickie', 'Legendarne'];
+export const KLASY = ['Zwykłe', 'Rzadkie', 'Epickie', 'Legendarne']; // po 3 części w każdej klasie;
+// cena = cena przy warsztacie na 1. poziomie; z każdym poziomem warsztatu wszystkie części drożeją
+export const WZROST_CEN = 1.65;
 export const CZESCI = [
-  { nazwa: 'Podstawowe części',        cena: 60,     klasa: 0 },
-  { nazwa: 'Oleje i filtry',           cena: 350,    klasa: 0 },
-  { nazwa: 'Zestaw naprawczy silnika', cena: 2e3,    klasa: 0 },
-  { nazwa: 'Zawieszenie premium',      cena: 12e3,   klasa: 0 },
-  { nazwa: 'Klocki hamulcowe',         cena: 70e3,   klasa: 1 },
-  { nazwa: 'Moduły elektroniczne',     cena: 400e3,  klasa: 1 },
-  { nazwa: 'Turbo zestaw',             cena: 2.4e6,  klasa: 1 },
-  { nazwa: 'Skrzynia biegów',          cena: 14e6,   klasa: 1 },
-  { nazwa: 'Układ chłodzenia',         cena: 85e6,   klasa: 2 },
-  { nazwa: 'Pakiet nadwozia',          cena: 500e6,  klasa: 2 },
-  { nazwa: 'Akumulator rajdowy',       cena: 3e9,    klasa: 3 },
-  { nazwa: 'Silnik hybrydowy',         cena: 18e9,   klasa: 3 },
+  { nazwa: 'Podstawowe części',        cena: 10,    klasa: 0 },
+  { nazwa: 'Oleje i filtry',           cena: 22,    klasa: 0 },
+  { nazwa: 'Zestaw naprawczy silnika', cena: 45,    klasa: 0 },
+  { nazwa: 'Zawieszenie premium',      cena: 95,    klasa: 1 },
+  { nazwa: 'Klocki hamulcowe',         cena: 200,   klasa: 1 },
+  { nazwa: 'Moduły elektroniczne',     cena: 420,   klasa: 1 },
+  { nazwa: 'Turbo zestaw',             cena: 900,   klasa: 2 },
+  { nazwa: 'Skrzynia biegów',          cena: 1900,  klasa: 2 },
+  { nazwa: 'Układ chłodzenia',         cena: 4000,  klasa: 2 },
+  { nazwa: 'Pakiet nadwozia',          cena: 8400,  klasa: 3 },
+  { nazwa: 'Akumulator rajdowy',       cena: 17500, klasa: 3 },
+  { nazwa: 'Silnik hybrydowy',         cena: 37000, klasa: 3 },
 ];
 
 // koszt(l) i czas(l): przejście z poziomu l na l+1 (czas w sekundach)
 const czas = (start, wzrost, max) => l => Math.min(max, Math.round(start * wzrost ** (l - 1)));
 export const BUDYNKI = {
-  warsztat: { nazwa: 'Warsztat', max: 50, koszt: l => 500 * 2.1 ** (l - 1), czas: czas(15, 1.32, 8 * 3600) },
-  garaz:    { nazwa: 'Garaż',    max: 20, koszt: l => 4000 * 7 ** (l - 1),   czas: czas(45, 1.7, 10 * 3600) },
-  sklep:    { nazwa: 'Sklep',    max: 20, koszt: l => 1500 * 6 ** (l - 1),    czas: czas(30, 1.65, 8 * 3600) },
-  dom:      { nazwa: 'Dom',      max: 20, koszt: l => 2500 * 5.5 ** (l - 1), czas: czas(40, 1.6, 8 * 3600) },
+  warsztat: { nazwa: 'Warsztat', max: 50, koszt: l => 60 * 2.05 ** (l - 1), czas: czas(15, 1.32, 8 * 3600) },
+  garaz:    { nazwa: 'Garaż',    max: 20, koszt: l => 1500 * 6.5 ** (l - 1),   czas: czas(45, 1.7, 10 * 3600) },
+  sklep:    { nazwa: 'Sklep',    max: 20, koszt: l => 400 * 5.5 ** (l - 1),    czas: czas(30, 1.65, 8 * 3600) },
+  dom:      { nazwa: 'Dom',      max: 20, koszt: l => 2500 * 7 ** (l - 1), czas: czas(40, 1.6, 8 * 3600) },
 };
 // części potrzebne do ulepszenia warsztatu z poziomu l
 export const czesciWarsztatu = l => {
@@ -64,14 +68,14 @@ export const PRACOWNICY = [
   { rola: 'Rzeczoznawca',        typ: 'epickie', start: 2,  krok: 1 },
   { rola: 'Dyspozytor',          typ: 'n2o',     start: 10, krok: 5 },
   { rola: 'Elektronik',          typ: 'offline', start: 5,  krok: 4 },
-  { rola: 'Szef tuningu',        typ: 'klient',  start: 15, krok: 10 },
+  { rola: 'Szef tuningu',        typ: 'tempo',   start: 10, krok: 5 },
   { rola: 'Kierowca testowy',    typ: 'zarobek', start: 10, krok: 5 },
 ];
 export const OPIS_BONUSU = {
-  klik: '+% zarobku za kliknięcie', zarobek: '+% całego zarobku', exp: '+% EXP z napraw i zleceń',
+  klik: '+% siły kliknięcia', zarobek: '+% całego zarobku', exp: '+% EXP z napraw i zleceń',
   czesci: '-% ceny części', budowa: '-% czasu ulepszania budynków', garaz: '+% nagrody ze zleceń',
   energia: '+% tempa odnawiania energii', epickie: '+% szans na epickie i legendarne części',
-  n2o: '+% produkcji N2O', offline: '+% zarobku offline', klient: '+% premii od klienta',
+  n2o: '+% produkcji N2O', offline: '+% zarobku offline', tempo: '+% tempa napraw bez klikania',
 };
 export const POZIOMY_WYBORU = [2, 5, 10, 16, 24, 34, 46, 60, 75, 90, 105, 120]; // poziom mechanika za kolejny wybór
 export const MAX_PRACOWNIK = 25;
@@ -92,9 +96,9 @@ export const NAZWY_NAPRAW = ['Naprawa rozrusznika', 'Regeneracja głowicy', 'Reg
   'Serwis hamulców', 'Diagnostyka OBD'];
 
 export const SKRZYNKI = {
-  podstawowa:   { nazwa: 'Skrzynka podstawowa',   klucze: 0,  opis: 'Monety, EXP, 1-5 kluczy i 5-10 podstawowych części. 3 razy dziennie za darmo.' },
-  zaawansowana: { nazwa: 'Skrzynka zaawansowana', klucze: 5,  opis: 'Monety, EXP, N2O i zaawansowane części, z szansą na epickie.' },
-  elitarna:     { nazwa: 'Skrzynka elitarna',     klucze: 15, opis: 'Duży zastrzyk monet, N2O i pewne części epickie lub legendarne.' },
+  podstawowa:   { nazwa: 'Skrzynka podstawowa',   klucze: 0,  opis: 'Monety, EXP, 1-2 klucze i 5-10 zwykłych części, z małą szansą na rzadką. 3 razy dziennie za darmo.' },
+  zaawansowana: { nazwa: 'Skrzynka zaawansowana', klucze: 5,  opis: 'Monety, EXP, N2O i 3-6 rzadkich części, z szansą na epickie.' },
+  elitarna:     { nazwa: 'Skrzynka elitarna',     klucze: 15, opis: 'Dużo monet, N2O, rzadkie i 2-4 epickie części, z szansą na legendarne.' },
 };
 export const SKRZYNKA_DZIENNIE = 3, SKRZYNKA_PRZERWA = 30 * 60e3;
 
@@ -106,7 +110,7 @@ export const NITRO = { koszt: 60, czas: 5 * 60e3, mnoznik: 2 };
 export const KLUCZE_Z_NAPRAW = 10; // limit dzienny
 export const KLIKI_NA_SEKUNDE = 12;
 export const expNaPoziom = l => 40 + 20 * l;
-export const pracaKlienta = l => Math.round(15 + Math.min(100, l) * 0.4);
+export const pracaKlienta = l => 20 + Math.min(20, Math.floor(l / 5)); // ile pracy trzeba na jednego klienta (1 praca = 1 kliknięcie albo 1 sekunda)
 export const limitOffline = dom => (2 + (dom - 1) * 0.5) * 3600; // sekundy
 export const OFFLINE_WYDAJNOSC = 0.5;
 
