@@ -1,0 +1,370 @@
+// EKRAN: rysowanie, przyciski, zapis
+import * as D from './dane.js';
+import * as G from './gra.js';
+import * as C from './chmura.js';
+
+const $ = q => document.querySelector(q);
+const t = () => C.teraz();
+const esc = x => String(x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------- liczby i czas ----------
+const SKALE = [[1e36, 'sekst.'], [1e33, 'kwintyld'], [1e30, 'kwint.'], [1e27, 'kwadryld'], [1e24, 'kwadr.'], [1e21, 'tryld'], [1e18, 'tryl.'], [1e15, 'bld'], [1e12, 'bln'], [1e9, 'mld'], [1e6, 'mln'], [1e3, 'tys.']];
+const nf = (x, d) => x.toLocaleString('pl-PL', { minimumFractionDigits: d, maximumFractionDigits: d });
+function ile(x) {
+  if (x < 1e4) return nf(Math.floor(x * 10) / 10, x < 100 && x % 1 >= 0.1 ? 1 : 0);
+  const [s, n] = SKALE.find(z => x >= z[0]), v = x / s;
+  return `${nf(Math.floor(v * 100) / 100, v < 10 ? 2 : v < 100 ? 1 : 0)} ${n}`;
+}
+function czas(ms) {
+  const s = Math.max(0, Math.ceil(ms / 1000)), g = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60;
+  return g ? `${g} godz.${m ? ` ${m} min` : ''}` : m ? `${m} min${r ? ` ${r} s` : ''}` : `${r} s`;
+}
+const odm = (n, a, b, c) => n === 1 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? b : c;
+const klucze = n => `${n} ${odm(n, 'klucz', 'klucze', 'kluczy')}`;
+const monety = x => `${ile(x)} ${odm(x < 1e4 ? Math.floor(x) : 5, 'moneta', 'monety', 'monet')}`;
+
+// ---------- stan ----------
+let s, nick = null, konto = null; // konto = uid, gdy zapis idzie do chmury
+let ekran = 'mapa', tryb = 1, polaczenie = false, stop = false, odczep = null, laduje = false;
+const klucz = u => `mechaniksim.zapis.${u || 'gosc'}`;
+const pamiec = {
+  daj(u) { try { return JSON.parse(localStorage.getItem(klucz(u))); } catch { return null; } },
+  zapisz(u, x) { try { localStorage.setItem(klucz(u), JSON.stringify(x)); } catch { /* pełna lub wyłączona pamięć */ } },
+  usun(u) { try { localStorage.removeItem(klucz(u)); } catch { /* j.w. */ } },
+};
+const wczytajAlbo = x => x ? G.wczytaj(x, t()) : G.nowaGra(t());
+let ostatniaChmura = 0;
+function zapisz(chmura) {
+  if (stop || laduje) return;
+  pamiec.zapisz(konto, s);
+  if (konto && polaczenie && (chmura || Date.now() - ostatniaChmura > 30e3)) {
+    ostatniaChmura = Date.now();
+    C.zapisz(s, nick).catch(e => dymek(C.opisBledu(e)));
+  }
+}
+
+// ---------- drobiazgi ekranu ----------
+function dymek(txt) {
+  const d = document.createElement('div'); d.textContent = txt; $('#dymki').append(d);
+  while ($('#dymki').children.length > 3) $('#dymki').firstChild.remove();
+  setTimeout(() => d.remove(), 3200);
+}
+const okno = $('#okno');
+let naZamkniecie = null, oknoStale = false;
+function pokaz(html, { stale = false, koniec = null } = {}) {
+  naZamkniecie?.(); naZamkniecie = koniec; oknoStale = stale;
+  okno.innerHTML = html; if (!okno.open) okno.showModal(); okno.scrollTop = 0;
+}
+okno.addEventListener('cancel', e => { if (oknoStale) e.preventDefault(); });
+okno.addEventListener('close', () => { naZamkniecie?.(); naZamkniecie = null; });
+okno.addEventListener('click', e => { if (e.target === okno && !oknoStale) okno.close(); });
+const zamknij = '<button class="guz drugi" data-a="zamknij">Zamknij</button>';
+
+const guz = (a, tekst, wolno = true, kl = '', arg = '') => `<button class="guz ${kl}" data-a="${a}" data-b="${arg}" ${wolno ? '' : 'disabled'}>${tekst}</button>`;
+const odlicz = x => `<span class="liczba" data-do="${x.do}"></span>`;
+const pasekCzasu = x => `<div class="pasek zolty"><i data-od="${x.od}" data-do="${x.do}"></i></div>`;
+const czesciHtml = potrz => `<div class="czesci">${Object.entries(potrz).map(([i, n]) =>
+  `<span class="czesc ${s.czesci[i] < n ? 'brak' : ''}" title="${D.CZESCI[i].nazwa}"><img src="assets/czesc${+i + 1}.webp" alt="${D.CZESCI[i].nazwa}">${s.czesci[i]}/${n}</span>`).join('')}</div>`;
+const guzPomin = (co, x) => { const k = G.kluczeZa(x.do, t()); return guz('pomin', `Pomiń za ${klucze(k)}`, s.klucze >= k, 'drugi', co); };
+
+const OPIS_BUD = {
+  warsztat: l => `Zarobek +${G.bonusWarsztatu(l)}%`, garaz: l => `Nagrody ze zleceń +${G.bonusGarazu(l)}%`,
+  sklep: l => `Części tańsze o ${G.znizkaSklepu(l)}%`, dom: l => `Zarobek offline do ${nf(D.limitOffline(l) / 3600, l % 2 ? 0 : 1)} godz.`,
+};
+function budynek(b) {
+  const l = s.budynki[b], def = D.BUDYNKI[b], bud = s.budowy[b], glowa = `<div class="glowa"><h3>${def.nazwa}, poziom ${l}</h3><span class="cichy">${OPIS_BUD[b](l)}</span></div>`;
+  if (l >= def.max) return `<section class="budynek">${glowa}<p class="cichy">Najwyższy poziom osiągnięty.</p></section>`;
+  if (bud) return `<section class="budynek">${glowa}${pasekCzasu(bud)}<div class="rzad"><span>Ulepszanie: ${odlicz(bud)}</span>${guzPomin(b, bud)}</div></section>`;
+  const cz = G.czesciBudynku(s, b), k = G.kosztBudynku(s, b), ok = G.maCzesci(s, cz);
+  const nowe = b === 'garaz' ? D.OPCJE.find(o => o.garaz === l + 1)?.nazwa : b === 'sklep' ? D.CZESCI[l]?.nazwa : null;
+  return `<section class="budynek">${glowa}<p class="cichy">Następny poziom: ${OPIS_BUD[b](l + 1).toLowerCase()}${nowe ? `, odblokowuje: ${nowe}` : ''}<br>Czas ulepszania: ${czas(G.czasBudynku(s, b) * 1000)}</p>
+    ${Object.keys(cz).length ? czesciHtml(cz) + '<div style="height:8px"></div>' : ''}
+    ${guz('buduj', !ok ? 'Brakuje części, kup je w sklepie' : `Ulepsz za ${monety(k)}`, ok && s.monety >= k, '', b)}</section>`;
+}
+
+// ---------- ekrany: każdy zwraca listę sekcji ----------
+const MIEJSCA = { mapa: 'Mapa', warsztat: 'Warsztat', garaz: 'Garaż', sklep: 'Sklep', dom: 'Dom' };
+const uwaga = {
+  mapa: () => false, warsztat: () => G.moznaReset(s),
+  garaz: () => s.zlecenie ? s.zlecenie.do <= t() : s.energia >= 60, sklep: () => G.skrzynkaGotowa(s, t()),
+  dom: () => G.wybory(s) > 0 || G.doOdebrania(s).length > 0,
+};
+const status = b => {
+  if (b === 'warsztat') return `${ile(G.naSekunde(s) * G.nitro(s, t()))} monet na sekundę`;
+  if (b === 'garaz') return !s.zlecenie ? 'Wybierz zlecenie' : s.zlecenie.do <= t() ? 'Zlecenie gotowe, odbierz nagrodę' : `Zlecenie w toku: ${odlicz(s.zlecenie)}`;
+  if (b === 'sklep') return G.skrzynkaGotowa(s, t()) ? 'Darmowa skrzynka czeka' : 'Części i skrzynki';
+  const o = G.doOdebrania(s).length;
+  return G.wybory(s) > 0 ? 'Możesz zatrudnić pracownika' : o ? `Osiągnięcia do odebrania: ${o}` : 'Ekipa, osiągnięcia, profil';
+};
+const EKRANY = {
+  mapa: () => [
+    ['tyt', '<h1 class="sr">Mapa</h1>'],
+    ['mapa', `<div class="mapa"><img src="assets/mapa.webp" alt="Plac z domem, sklepem, warsztatem i garażem">
+      <button data-a="idz" data-b="dom" style="left:8%;top:30%;width:16%;height:37%"><span>Dom</span></button>
+      <button data-a="idz" data-b="sklep" style="left:19.5%;top:16%;width:19%;height:36%"><span>Sklep</span></button>
+      <button data-a="idz" data-b="warsztat" style="left:54%;top:8%;width:22%;height:41%"><span>Warsztat</span></button>
+      <button data-a="idz" data-b="garaz" style="left:76.5%;top:29%;width:19%;height:33%"><span>Garaż</span></button></div>`],
+    ['lista', `<div class="siatka" style="margin-top:12px">${['warsztat', 'garaz', 'sklep', 'dom'].map(b => `<div class="karta" style="grid-template-columns:1fr auto"><div>
+      <h3>${MIEJSCA[b]}, poziom ${s.budynki[b]}</h3><div class="cichy">${status(b)}</div>${s.budowy[b] ? `<div class="cichy">Ulepszanie: ${odlicz(s.budowy[b])}</div>` : ''}</div>${guz('idz', 'Wejdź', true, uwaga[b]() ? '' : 'drugi', b)}</div>`).join('')}</div>`],
+    ['konto', !C.wlaczona ? '' : konto ? '' : `<section class="budynek"><h3>Grasz jako gość</h3><p class="cichy">Zapis jest tylko w tej przeglądarce. Z kontem zagrasz na każdym urządzeniu i trafisz do rankingu.</p>${guz('konto', 'Załóż konto lub zaloguj się')}</section>`],
+  ],
+  warsztat: () => {
+    const opcje = D.OPCJE.map((o, i) => {
+      const l = s.opcje[i], brak = G.brakOpcji(s, i);
+      if (brak && i > 0 && G.brakOpcji(s, i - 1)) return ''; // pokazuj tylko najbliższą zamkniętą
+      const n = G.ileKupic(s, i, tryb), k = G.kosztOpcji(i, l, n), prog = D.PROGI_X2.find(p => p > l);
+      return `<div class="karta ${brak ? 'zamknieta' : ''}"><img src="assets/opcja${i + 1}.webp" alt=""><div><h3>${o.nazwa}</h3>
+        ${brak ? `<div class="cichy">${brak}</div>` : `<div class="cichy">Poziom ${l}${l ? `, ${ile(G.zyskOpcji(i, l) * G.mnoznik(s))}/s` : `, da ${ile(o.zysk * G.mnoznik(s))}/s`}</div>
+        ${prog && l ? `<div class="cichy">x2 od poziomu ${prog}</div>` : ''}`}</div>
+        ${brak ? '' : l >= D.MAX_OPCJA ? '<b>MAX</b>' : guz('opcja', `+${n}<small>${ile(k)}</small>`, s.monety >= k, '', i)}</div>`;
+    }).join('');
+    const cel = G.celResetu(s), nitroOn = s.nitroDo > t();
+    return [
+      ['kol', '<div class="warsztat"><div class="lewa"><h1 class="sr">Warsztat</h1><div data-s="scena"></div><div data-s="nitro"></div><div data-s="bud"></div></div><div><div data-s="tryb"></div><div data-s="opcje"></div><div data-s="reset"></div></div></div>'],
+      ['scena', `<button class="scena" data-klik aria-label="Naprawiaj auto"><img src="assets/warsztat.webp" alt="" draggable="false"><div class="zlecony"><div><span id="knazwa"></span><span id="kzysk" class="liczba"></span></div><div class="pasek"><i id="kpasek"></i></div></div></button>`],
+      ['nitro', `<div class="rzad" style="margin-top:10px">${guz('nitro', nitroOn ? `Nitro x2 działa: ${odlicz({ do: s.nitroDo })}<small>Przedłuż za ${D.NITRO.koszt} N2O</small>` : `Włącz nitro: zarobek x2 przez 5 minut<small>${D.NITRO.koszt} N2O, masz ${s.n2o}</small>`, s.n2o >= D.NITRO.koszt, nitroOn ? 'zielony' : 'drugi')}</div>`],
+      ['bud', budynek('warsztat')],
+      ['tryb', `<div class="tryb"><h2>Opcje warsztatu</h2><div class="wybor" role="group" aria-label="Ile poziomów kupować">${[1, 10, 'max'].map(m => `<button data-a="tryb" data-b="${m}" aria-pressed="${tryb === m}">${m === 'max' ? 'Max' : 'x' + m}</button>`).join('')}</div></div>`],
+      ['opcje', `<div class="siatka">${opcje}</div>`],
+      ['reset', s.opcje[3] < 25 && !s.resety ? '' : `<section class="budynek"><h3>Reset opcji warsztatu</h3><p class="cichy">Opcje wracają na początek, a Ty dostajesz stały bonus do zarobku. Teraz masz +${s.bonusResetu}%, po resecie byłoby +${Math.max(cel, s.bonusResetu)}%. Wymaga opcji 1-4 na poziomie 100 i lepszego wyniku niż poprzednio.</p>${guz('reset', 'Zresetuj opcje', G.moznaReset(s), 'grozny')}</section>`],
+    ];
+  },
+  garaz: () => {
+    const z = s.zlecenie, nagr = o => { const n = G.nagrodaZlecenia(s, o); return `${monety(n.monety)}, ${n.exp} EXP, ${n.n2o} N2O${n.klucze ? `, ${klucze(n.klucze)}` : ''}`; };
+    return [
+      ['tyt', '<h1>Garaż</h1>'],
+      ['en', `<section class="budynek"><div class="glowa"><h3>Energia ${s.energia}/${D.ENERGIA_MAX}</h3><span class="cichy">+1 co ${czas(D.ENERGIA_CO / (1 + G.bonus(s, 'energia')))}</span></div><div class="pasek zolty"><i style="width:${Math.min(100, s.energia)}%"></i></div>
+        ${guz('energia', `Dokup ${D.ENERGIA_PAKIET} energii za ${klucze(D.ENERGIA_KLUCZE)}<small>Dziś zostało: ${D.ENERGIA_ZAKUPY - s.dzis.energia}</small>`, s.dzis.energia < D.ENERGIA_ZAKUPY && s.klucze >= D.ENERGIA_KLUCZE, 'drugi')}</section>`],
+      ['akt', !z ? '' : `<section class="budynek" style="background:var(--blat2)"><h3>${z.nazwa}</h3><p class="cichy">${nagr(z)}</p>${pasekCzasu(z)}<div class="rzad">${z.do <= t() ? guz('odbierz', 'Odbierz nagrodę', true, 'zielony') : `<span>Zostało: ${odlicz(z)}</span>${guzPomin('zlecenie', z)}`}</div></section>`],
+      ['of', `<div class="tryb"><h2>Zlecenia</h2>${guz('oferty', 'Wymień za 1 klucz', s.klucze > 0, 'drugi')}</div><div class="siatka">${s.oferty.map((o, i) => { const d = D.ZLECENIA[o.typ], cz = G.maCzesci(s, o.czesci), en = s.energia >= d.energia;
+        return `<div class="karta" style="grid-template-columns:1fr auto"><div><h3>${o.nazwa}</h3><div class="cichy">${czas(d.czas * 1000)}, ${d.energia} energii</div><div class="cichy">${nagr(o)}</div>${czesciHtml(o.czesci)}</div>
+        ${guz('zlecenie', z ? 'Garaż zajęty' : !cz ? 'Brak części' : !en ? 'Za mało energii' : 'Zacznij', !z && cz && en, '', i)}</div>`; }).join('')}</div>`],
+      ['bud', budynek('garaz')],
+    ];
+  },
+  sklep: () => [
+    ['tyt', '<h1>Sklep</h1><div style="height:10px"></div><img class="baner" src="assets/sklep.webp" alt="Sprzedawca za ladą sklepu z częściami">'],
+    ['skrz', `<h2>Skrzynki</h2><div class="siatka">${Object.entries(D.SKRZYNKI).map(([id, k]) => { const wolna = G.skrzynkaGotowa(s, t()), zost = D.SKRZYNKA_DZIENNIE - s.dzis.skrzynki;
+      return `<div class="karta" style="grid-template-columns:1fr auto"><div><h3>${k.nazwa}</h3><div class="cichy">${k.opis}</div></div>${id === 'podstawowa'
+        ? guz('skrzynka', wolna ? `Otwórz<small>Dziś zostało: ${zost}</small>` : zost ? `Za ${odlicz({ do: s.skrzynkaOd })}` : 'Wróć jutro', wolna, 'zielony', id)
+        : guz('skrzynka', `Otwórz<small>${klucze(k.klucze)}</small>`, s.klucze >= k.klucze, '', id)}</div>`; }).join('')}</div>`],
+    ['bud', budynek('sklep')],
+    ['cz', `<div class="tryb"><h2>Części</h2><div class="wybor" role="group" aria-label="Ile sztuk kupować">${[1, 10].map(m => `<button data-a="tryb" data-b="${m}" aria-pressed="${(tryb === 'max' ? 10 : tryb) === m}">x${m}</button>`).join('')}</div></div>
+      <div class="siatka">${D.CZESCI.map((c, i) => { const n = tryb === 1 ? 1 : 10, k = G.cenaCzesci(s, i, n), ok = G.dostepnaCzesc(s, i);
+        return `<div class="karta ${ok ? '' : 'zamknieta'}"><img src="assets/czesc${i + 1}.webp" alt=""><div><h3>${c.nazwa}</h3><div class="cichy">${D.KLASY[c.klasa]}, masz ${s.czesci[i]}</div>${ok ? '' : `<div class="cichy">Wymaga: sklep ${i + 1} poziom</div>`}</div>${ok ? guz('czesc', `+${n}<small>${ile(k)}</small>`, s.monety >= k, '', i) : ''}</div>`; }).join('')}</div>`],
+  ],
+  dom: () => {
+    const w = G.wybory(s), nast = D.POZIOMY_WYBORU[s.pracownicy.filter(Boolean).length];
+    const wartosc = (i, l) => D.OPIS_BONUSU[D.PRACOWNICY[i].typ].replace('%', `${G.bonusPracownika(i, l)}%`);
+    return [
+      ['tyt', '<h1>Dom</h1>'],
+      ['prof', `<section class="budynek"><div class="karta" style="border:0;padding:0;grid-template-columns:64px 1fr"><img src="assets/pracownik${s.avatar + 1}.webp" alt=""><div><h3>${esc(nick || 'Gość')}</h3><div class="cichy">${G.ranga(s.poziom)}, poziom mechanika ${s.poziom}</div><div class="cichy">${konto ? (polaczenie ? 'Zapis w chmurze działa' : 'Brak połączenia, zapis czeka na urządzeniu') : 'Zapis tylko w tej przeglądarce'}</div></div></div>
+        <div class="rzad" style="margin-top:10px">${C.wlaczona ? guz('ranking', 'Ranking') : ''}${guz('avatar', 'Zmień avatar', true, 'drugi')}${C.wlaczona ? guz('konto', konto ? 'Konto' : 'Zaloguj się', true, 'drugi') : ''}${guz('staty', 'Statystyki', true, 'drugi')}</div></section>`],
+      ['bud', budynek('dom')],
+      ['ekipa', `<h2>Ekipa</h2><p class="cichy" style="margin-bottom:10px">${w > 0 ? `Możesz teraz zatrudnić ${w} ${odm(w, 'osobę', 'osoby', 'osób')}. Wybierz, kogo chcesz.` : nast ? `Następny wybór na ${nast} poziomie mechanika.` : 'Masz pełną ekipę.'} Szkolenie kosztuje N2O ze zleceń, masz ${s.n2o}.</p>
+        <div class="ekipa">${D.PRACOWNICY.map((p, i) => { const l = s.pracownicy[i], sz = s.szkolenie?.i === i, k = D.kosztPracownika(i, l);
+          return `<div class="osoba ${l ? '' : 'brak'}"><img src="assets/pracownik${i + 1}.webp" alt=""><div><h3>${p.rola}${l ? `, ${l}` : ''}</h3><div class="cichy">${wartosc(i, l || 1)}</div>
+          ${!l ? guz('zatrudnij', w > 0 ? 'Zatrudnij' : 'Zablokowany', w > 0, 'zielony', i) : l >= D.MAX_PRACOWNIK ? '<b>MAX</b>' : sz ? `<span>${odlicz(s.szkolenie)}</span>${guzPomin('szkolenie', s.szkolenie)}` : guz('szkol', `Szkol do ${l + 1}<small>${k} N2O, ${czas(D.czasPracownika(l) * 1000)}</small>`, !s.szkolenie && s.n2o >= k, '', i)}</div></div>`; }).join('')}</div>`],
+      ['os', `<h2>Osiągnięcia</h2><div class="siatka">${D.OSIAGNIECIA.map(o => { const n = Math.min(o.cel, o.ile(s)), ma = s.odebrane[o.id];
+        return `<div class="osiag ${ma ? 'ma' : ''}"><div><h3>${o.nazwa}</h3><div class="cichy">${o.opis}</div></div>${ma ? '<b>Odebrane</b>' : guz('osiag', klucze(o.klucze), n >= o.cel, 'zielony', o.id)}${ma ? '' : `<div class="pasek"><i style="width:${n / o.cel * 100}%"></i></div>`}</div>`; }).join('')}</div>`],
+      ['nowa', `<div class="rzad" style="margin-top:24px">${guz('nowa', 'Zacznij grę od nowa', true, 'drugi')}</div>`],
+    ];
+  },
+};
+
+// ---------- rysowanie: podmieniamy tylko sekcje, które się zmieniły ----------
+let palec = false, bylo = {}, bylEkran = null, byloMenu = '';
+function rysuj(wymus) {
+  if (palec && !wymus) return;
+  const e = $('#ekran');
+  if (bylEkran !== ekran) { e.innerHTML = ''; bylo = {}; bylEkran = ekran; }
+  for (const [k, html] of EKRANY[ekran]()) {
+    if (bylo[k] === html) continue;
+    let el = e.querySelector(`[data-s="${k}"]`);
+    if (!el) { el = document.createElement('div'); el.dataset.s = k; e.append(el); }
+    const f = el.contains(document.activeElement) ? document.activeElement.dataset : null, fa = f?.a, fb = f?.b;
+    el.innerHTML = html; bylo[k] = html;
+    if (fa) el.querySelector(`[data-a="${fa}"][data-b="${fb}"]`)?.focus({ preventScroll: true });
+  }
+  const m = Object.entries(MIEJSCA).map(([k, n]) => `<button data-a="idz" data-b="${k}" ${k === ekran ? 'aria-current="page"' : ''}>${n}${k !== ekran && uwaga[k]() ? '<i class="znak"></i><span class="sr"> (coś czeka)</span>' : ''}</button>`).join('');
+  if (m !== byloMenu) $('#menu').innerHTML = byloMenu = m;
+  zywe();
+}
+$('#gora').innerHTML = `<button class="ja" data-a="idz" data-b="dom" aria-label="Twój profil"><img id="g-av" alt=""></button>
+  <div><div class="kasa liczba" id="g-kasa"></div><div class="zasoby liczba"><span>Klucze <b id="g-kl"></b></span><span>N2O <b id="g-n2"></b></span><span>Energia <b id="g-en"></b></span></div></div>
+  <button class="guz drugi" data-a="ranking" id="g-rank">Ranking</button>
+  <div class="lvl"><span id="g-lvl"></span><div class="pasek"><i id="g-exp"></i></div></div>`;
+$('#g-rank').hidden = !C.wlaczona;
+const pisz = (id, x) => { const e = document.getElementById(id); if (e && e.textContent !== x) e.textContent = x; };
+function zywe() { // to, co zmienia się kilka razy na sekundę
+  const now = t();
+  pisz('g-kasa', monety(s.monety)); pisz('g-kl', String(s.klucze)); pisz('g-n2', String(s.n2o)); pisz('g-en', String(s.energia));
+  pisz('g-lvl', `Mechanik ${s.poziom}`); $('#g-exp').style.width = `${s.exp / D.expNaPoziom(s.poziom) * 100}%`;
+  const av = `assets/pracownik${s.avatar + 1}.webp`; if ($('#g-av').getAttribute('src') !== av) $('#g-av').src = av;
+  if ($('#kpasek')) { pisz('knazwa', s.klikniecia < 5 ? 'Klikaj auto, żeby zarabiać' : s.klient.nazwa); pisz('kzysk', `+${ile(G.zaKlik(s, now))} za klik`); $('#kpasek').style.width = `${Math.min(100, s.klient.praca / D.pracaKlienta(s.poziom) * 100)}%`; }
+  document.querySelectorAll('span[data-do]').forEach(e => { const x = czas(e.dataset.do - now); if (e.textContent !== x) e.textContent = x; });
+  document.querySelectorAll('i[data-do]').forEach(e => { const { od, do: d } = e.dataset; e.style.width = `${Math.min(100, Math.max(0, (now - od) / (d - od) * 100))}%`; });
+}
+
+function wzlot(x, y, txt, duzy) {
+  const sc = $('.scena'); if (!sc || sc.querySelectorAll('.wzlot').length > 14) return;
+  const w = document.createElement('span'); w.className = `wzlot${duzy ? ' duzy' : ''}`; w.textContent = txt;
+  w.style.left = `${Math.max(4, Math.min(x, sc.clientWidth - 120))}px`; w.style.top = `${y}px`;
+  sc.append(w); setTimeout(() => w.remove(), duzy ? 1300 : 800);
+}
+function klikniecie(x, y) {
+  if (stop) return;
+  const r = G.klik(s, t()); if (!r) return;
+  wzlot(x - 20 + Math.random() * 30, y - 30, `+${ile(r.ile)}`);
+  if (r.klient) { wzlot(20, 60, `Naprawione! +${ile(r.klient.premia)}`, true); if (r.klient.klucz) dymek('Klient zostawił klucz'); }
+  zywe();
+}
+document.addEventListener('pointerdown', e => {
+  palec = true;
+  const sc = e.target.closest?.('[data-klik]');
+  if (sc && e.button === 0) { const r = sc.getBoundingClientRect(); klikniecie(e.clientX - r.left, e.clientY - r.top); }
+});
+for (const n of ['pointerup', 'pointercancel']) document.addEventListener(n, () => setTimeout(() => { palec = false; }, 0));
+document.addEventListener('contextmenu', e => { if (e.target.closest('[data-klik]')) e.preventDefault(); });
+
+// ---------- przyciski ----------
+const nagrodaHtml = n => `<ul class="lista">${[['Monety', ile(n.monety)], ['EXP', ile(n.exp)], n.n2o && ['N2O', n.n2o], n.klucze && ['Klucze', n.klucze]].filter(Boolean).map(([a, b]) => `<li style="grid-template-columns:1fr auto;padding:8px 12px"><span style="text-align:left">${a}</span><span>+${b}</span></li>`).join('')}
+  ${Object.entries(n.czesci || {}).map(([i, x]) => `<li style="grid-template-columns:36px 1fr auto"><img src="assets/czesc${+i + 1}.webp" alt=""><span style="text-align:left">${D.CZESCI[i].nazwa}</span><span>+${x}</span></li>`).join('')}</ul>`;
+const AKCJE = {
+  zamknij: () => okno.close(),
+  idz: b => { ekran = b; okno.open && okno.close(); rysuj(true); scrollTo(0, 0); },
+  tryb: b => { tryb = b === 'max' ? b : +b; },
+  opcja: b => G.kupOpcje(s, +b, tryb),
+  buduj: b => G.ulepszBudynek(s, b, t()),
+  pomin: b => { if (G.pomin(s, b, t())) tik(); },
+  nitro: () => G.wlaczNitro(s, t()),
+  czesc: b => G.kupCzesc(s, +b, tryb === 1 ? 1 : 10),
+  energia: () => G.kupEnergie(s),
+  oferty: () => G.noweOferty(s),
+  zlecenie: b => G.zacznijZlecenie(s, +b, t()),
+  odbierz: () => { const n = G.odbierzZlecenie(s, t()); if (n) dymek(`+${monety(n.monety)}, +${n.n2o} N2O${n.klucze ? `, +${klucze(n.klucze)}` : ''}`); },
+  skrzynka: b => { const n = G.otworzSkrzynke(s, b, t()); if (n) pokaz(`<h2>${D.SKRZYNKI[b].nazwa}</h2>${nagrodaHtml(n)}<div class="rzad"><button class="guz" data-a="zamknij">Zabierz</button></div>`); },
+  zatrudnij: b => G.zatrudnij(s, +b),
+  szkol: b => G.szkol(s, +b, t()),
+  osiag: b => { if (G.odbierzOsiagniecie(s, b)) dymek(`+${klucze(D.OSIAGNIECIA.find(o => o.id === b).klucze)}`); },
+  reset: () => pokaz(`<h2>Zresetować opcje?</h2><p>Wszystkie opcje warsztatu wrócą na początek. Stały bonus do zarobku wzrośnie z +${s.bonusResetu}% do +${G.celResetu(s)}%. Monety, części, budynki i ekipa zostają.</p><div class="rzad">${guz('resetTak', 'Zresetuj opcje', true, 'grozny')}${zamknij}</div>`),
+  resetTak: () => { okno.close(); if (G.resetOpcji(s)) dymek(`Stały bonus: +${s.bonusResetu}%`); },
+  nowa: () => pokaz(`<h2>Zacząć od nowa?</h2><p>To usunie cały postęp${konto ? ', także w chmurze i w rankingu' : ''}. Nie da się tego cofnąć.</p><div class="rzad">${guz('nowaTak', 'Usuń postęp i zacznij', true, 'grozny')}${zamknij}</div>`),
+  nowaTak: () => { okno.close(); s = G.nowaGra(t()); zapisz(true); AKCJE.idz('mapa'); },
+  avatar: () => pokaz(`<h2>Avatar</h2><p class="cichy">Do wyboru masz siebie i zatrudnione osoby.</p><div class="awatary">${D.PRACOWNICY.map((p, i) => `<button data-a="avatarUstaw" data-b="${i}" aria-label="${p.rola}" aria-pressed="${s.avatar === i}" ${i === 0 || s.pracownicy[i] ? '' : 'disabled'}><img src="assets/pracownik${i + 1}.webp" alt=""></button>`).join('')}</div><div class="rzad">${zamknij}</div>`),
+  avatarUstaw: b => { s.avatar = +b; okno.close(); zapisz(true); },
+  staty: () => pokaz(`<h2>Statystyki</h2><dl class="staty">${[['Zarobek na sekundę', ile(G.naSekunde(s))], ['Zarobione łącznie', monety(s.zarobione)], ['Naprawieni klienci', ile(s.klienci)], ['Gwiazdki od klientów', ile(s.gwiazdki)], ['Kliknięcia', ile(s.klikniecia)], ['Zlecenia w garażu', ile(s.wykonane)], ['Resety opcji', s.resety], ['Bonus z resetów', `+${s.bonusResetu}%`], ['Klucze z napraw dzisiaj', `${s.dzis.klucze}/${D.KLUCZE_Z_NAPRAW}`]].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl><div class="rzad">${zamknij}</div>`),
+  ranking: () => pokazRanking('poziom'),
+  rankingPole: b => pokazRanking(b),
+  konto: () => konto ? pokaz(`<h2>Konto</h2><p>${esc(nick || '')}<br><span class="cichy">${esc(C.email())}</span></p><form data-f="nick"><label>Nowy nick<input name="nick" maxlength="16" value="${esc(nick || '')}" autocomplete="nickname" required></label><p class="blad" role="alert"></p><div class="rzad"><button class="guz">Zmień nick</button></div></form><div class="rzad">${guz('wyloguj', 'Wyloguj się', true, 'drugi')}${zamknij}</div>`) : oknoLogowania('zaloz'),
+  formularz: b => oknoLogowania(b),
+  wyloguj: async () => { zapisz(true); okno.close(); await C.wyloguj(); },
+  graj: () => location.reload(),
+  zapisWybor: b => wyborZapisu?.(b),
+};
+document.addEventListener('click', e => {
+  const sc = e.target.closest('[data-klik]');
+  if (sc && e.detail === 0) return klikniecie(sc.clientWidth / 2, sc.clientHeight / 2); // Enter lub spacja
+  const g = e.target.closest('[data-a]'); if (!g || g.disabled) return;
+  if (stop && g.dataset.a !== 'graj') return;
+  AKCJE[g.dataset.a]?.(g.dataset.b); rysuj(true);
+});
+
+// ---------- konto i ranking ----------
+function oknoLogowania(jaki) {
+  const mail = '<label>E-mail<input name="mail" type="email" autocomplete="email" required></label>', h = a => `<label>Hasło<input name="haslo" type="password" minlength="6" autocomplete="${a}" required></label>`;
+  const T = {
+    zaloz: ['Załóż konto', '<label>Nick<input name="nick" maxlength="16" autocomplete="nickname" required></label>' + mail + h('new-password'), 'Załóż konto', [['zaloguj', 'Mam już konto']], 'Twój dotychczasowy postęp przejdzie na konto.'],
+    zaloguj: ['Zaloguj się', mail + h('current-password'), 'Zaloguj się', [['zaloz', 'Załóż konto'], ['haslo', 'Nie pamiętam hasła']], ''],
+    haslo: ['Nowe hasło', mail, 'Wyślij link', [['zaloguj', 'Wróć']], 'Wyślemy link do ustawienia nowego hasła.'],
+    pierwszyNick: ['Wybierz nick', '<label>Nick<input name="nick" maxlength="16" autocomplete="nickname" required></label>', 'Zapisz nick', [], 'Pod tym nickiem zobaczą Cię inni w rankingu.'],
+  }[jaki];
+  pokaz(`<h2>${T[0]}</h2>${T[4] ? `<p class="cichy">${T[4]}</p>` : ''}<form data-f="${jaki}">${T[1]}<p class="blad" role="alert"></p><div class="rzad"><button class="guz">${T[2]}</button></div></form><div class="rzad">${T[3].map(([b, x]) => guz('formularz', x, true, 'drugi', b)).join('')}${zamknij}</div>`);
+}
+let nickPoZalozeniu = null;
+const FORMY = {
+  zaloz: async d => { nickPoZalozeniu = C.czyscNick(d.nick); try { await C.zaloz(d.mail.trim(), d.haslo, d.nick); } catch (e) { nickPoZalozeniu = null; throw e; } okno.close(); },
+  zaloguj: async d => { await C.zaloguj(d.mail.trim(), d.haslo); okno.close(); },
+  haslo: async d => { await C.resetHasla(d.mail.trim()); okno.close(); dymek('Link wysłany, sprawdź pocztę (także spam)'); },
+  nick: async d => { nick = await C.ustawNick(d.nick, nick); okno.close(); dymek('Nick zmieniony'); zapisz(true); },
+  pierwszyNick: async d => { nick = await C.ustawNick(d.nick, null); okno.close(); zapisz(true); },
+};
+document.addEventListener('submit', async e => {
+  e.preventDefault(); const f = e.target, g = f.querySelector('button'), b = f.querySelector('.blad');
+  g.disabled = true; b.textContent = '';
+  try { await FORMY[f.dataset.f](Object.fromEntries(new FormData(f))); rysuj(true); }
+  catch (x) { b.textContent = C.opisBledu(x); }
+  g.disabled = false;
+});
+function pokazRanking(pole) {
+  if (!C.wlaczona) return;
+  if (konto) zapisz(true);
+  let koniec = null;
+  pokaz(`<h2>Ranking</h2><div class="wybor" style="width:fit-content">${[['poziom', 'Poziom'], ['zarobione', 'Zarobek'], ['klienci', 'Klienci']].map(([k, n]) => `<button data-a="rankingPole" data-b="${k}" aria-pressed="${k === pole}">${n}</button>`).join('')}</div><div id="rlista" style="margin-top:12px"><p class="cichy">Wczytuję…</p></div>${konto ? '' : '<p class="cichy">Zaloguj się, żeby trafić na listę.</p>'}<div class="rzad">${zamknij}</div>`, { koniec: () => koniec?.() });
+  try {
+    koniec = C.ranking(pole, l => { const r = $('#rlista'); if (r) r.innerHTML = !l.length ? '<p class="cichy">Nikogo tu jeszcze nie ma. Zajmij pierwsze miejsce.</p>'
+      : `<ol class="lista">${l.map((x, i) => `<li class="${x.uid === konto ? 'moj' : ''}"><span>${i + 1}</span><img src="assets/pracownik${Math.min(11, Math.max(0, x.avatar | 0)) + 1}.webp" alt=""><span>${esc(x.nick)}</span><span class="liczba">${ile(+x[pole] || 0)}</span></li>`).join('')}</ol>`; },
+    e => { const r = $('#rlista'); if (r) r.innerHTML = `<p class="blad">${esc(C.opisBledu(e))}</p>`; });
+  } catch { $('#rlista').innerHTML = '<p class="blad">Ranking jeszcze się ładuje. Spróbuj za chwilę.</p>'; }
+}
+let wyborZapisu = null;
+const opisZapisu = x => `poziom ${x.poziom}, ${monety(x.zarobione)} łącznie`;
+const zapytajOZapis = (naKoncie, gosc) => new Promise(ok => {
+  wyborZapisu = b => { wyborZapisu = null; okno.close(); ok(b); };
+  pokaz(`<h2>Który postęp zostawić?</h2><p>Na koncie: ${opisZapisu(naKoncie)}.<br>W tej przeglądarce: ${opisZapisu(gosc)}.</p><p class="cichy">Wybrany postęp zastąpi drugi na koncie.</p><div class="rzad">${guz('zapisWybor', 'Ten z konta', true, '', 'konto')}${guz('zapisWybor', 'Ten z przeglądarki', true, 'drugi', 'gosc')}</div>`, { stale: true });
+});
+
+let zalogowany = null;
+async function wejdzNaKonto() {
+  if (laduje || konto || !zalogowany) return;
+  const u = zalogowany;
+  zapisz(); laduje = true;
+  try {
+    const w = await C.pobierz(), lokalny = pamiec.daj(u), gosc = pamiec.daj(null);
+    let x = G.lepszy(w.dane, lokalny), zGoscia = false;
+    if (!x) { x = gosc; zGoscia = !!gosc; }
+    else if (gosc && gosc.zarobione > x.zarobione && gosc.idGry !== x.idGry) { if (await zapytajOZapis(x, gosc) === 'gosc') { x = gosc; zGoscia = true; } }
+    odczep = await C.przejmij(utracone);
+    if (zalogowany !== u) return; // wylogowanie w trakcie
+    nick = w.nick; s = wczytajAlbo(x); konto = u;
+    if (!nick && nickPoZalozeniu) nick = await C.ustawNick(nickPoZalozeniu, null).catch(() => null);
+    nickPoZalozeniu = null; laduje = false; tik(); zapisz(true);
+    if (zGoscia) pamiec.usun(null);
+    if (!nick) oknoLogowania('pierwszyNick'); else dymek(`Cześć, ${nick}!`);
+  } catch (e) {
+    const lokalny = pamiec.daj(u); // bez sieci grasz dalej na zapisie z tego urządzenia
+    if (lokalny && lokalny.idGry !== s.idGry) dymek('Brak połączenia. Konto wczyta się, gdy wróci internet.');
+    else dymek(C.opisBledu(e));
+  } finally { laduje = false; rysuj(true); }
+}
+function utracone() {
+  if (stop) return; stop = true; pamiec.zapisz(konto, s);
+  pokaz(`<h2>Grasz na innym urządzeniu</h2><p>Konto zostało otwarte gdzie indziej, więc tutaj gra się zatrzymała, żeby postęp się nie pomieszał.</p><div class="rzad">${guz('graj', 'Graj tutaj')}</div>`, { stale: true });
+}
+
+// ---------- pętla ----------
+const NAZWA_GOTOWE = { warsztat: 'Warsztat ulepszony', garaz: 'Garaż ulepszony', sklep: 'Sklep ulepszony', dom: 'Dom ulepszony', pracownik: 'Szkolenie skończone' };
+let poziomByl = 0;
+function tik() {
+  if (stop || laduje) return;
+  const { raport, gotowe } = G.uplyw(s, t());
+  if (raport && !okno.open) pokaz(`<h2>Warsztat pracował bez Ciebie</h2><p>Przerwa: ${czas(Math.floor(raport.sek / 60) * 60e3)}<br>Ekipa zarobiła <b>${monety(raport.ile)}</b>.</p>${raport.liczone < raport.sek ? `<p class="cichy">Limit zarobku offline: ${czas(raport.liczone * 1000)}<br>Ulepsz dom, żeby ten limit był dłuższy.</p>` : ''}<div class="rzad"><button class="guz" data-a="zamknij">Zabierz</button></div>`);
+  gotowe.forEach(g => dymek(NAZWA_GOTOWE[g]));
+  if (poziomByl && s.poziom > poziomByl && D.POZIOMY_WYBORU.some(p => p > poziomByl && p <= s.poziom)) dymek('Możesz zatrudnić nowego pracownika (Dom)');
+  poziomByl = s.poziom;
+}
+s = wczytajAlbo(pamiec.daj(null));
+if (!s.klikniecia) ekran = 'warsztat'; // nowy gracz od razu widzi auto
+tik(); rysuj(true);
+setInterval(() => { tik(); rysuj(); }, 250);
+setInterval(() => zapisz(), 5000);
+document.addEventListener('visibilitychange', () => { if (document.hidden) zapisz(true); else { tik(); rysuj(true); } });
+addEventListener('pagehide', () => zapisz(true));
+
+C.start(u => {
+  zalogowany = u;
+  if (u) return wejdzNaKonto();
+  if (konto) { odczep?.(); odczep = null; konto = null; nick = null; s = wczytajAlbo(pamiec.daj(null)); poziomByl = 0; ekran = 'mapa'; rysuj(true); dymek('Wylogowano'); }
+}, p => { polaczenie = p; if (p) wejdzNaKonto(); }).catch(e => dymek(C.opisBledu(e)));
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

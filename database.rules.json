@@ -1,0 +1,39 @@
+{
+  "rules": {
+    "mechaniksim": {
+      "zapisy": {
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": "auth != null && auth.uid === $uid",
+          "nick": { ".validate": "newData.isString() && newData.val().length >= 3 && newData.val().length <= 16 && newData.parent().parent().parent().child('nicki/' + newData.val().toLowerCase()).val() === auth.uid" },
+          "dane": { ".validate": "newData.isString() && newData.val().length < 20000" },
+          "sesja": { ".validate": "newData.isString() && newData.val().length < 40" },
+          "czas": { ".validate": "newData.isNumber()" },
+          "$inne": { ".validate": false }
+        }
+      },
+      "nicki": {
+        "$nick": {
+          ".read": true,
+          ".write": "auth != null && ((!data.exists() && newData.val() === auth.uid) || (data.val() === auth.uid && !newData.exists()))",
+          ".validate": "$nick.length >= 3 && $nick.length <= 16 && $nick === $nick.toLowerCase()"
+        }
+      },
+      "ranking": {
+        ".read": true,
+        ".indexOn": ["poziom", "zarobione", "klienci"],
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.hasChildren(['nick', 'avatar', 'poziom', 'zarobione', 'klienci', 'czas'])",
+          "nick": { ".validate": "newData.isString() && newData.val().length <= 16 && newData.parent().parent().parent().child('nicki/' + newData.val().toLowerCase()).val() === auth.uid" },
+          "avatar": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 11" },
+          "poziom": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5000" },
+          "zarobione": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 1e30" },
+          "klienci": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 1e9" },
+          "czas": { ".validate": "newData.val() === now" },
+          "$inne": { ".validate": false }
+        }
+      }
+    }
+  }
+}
