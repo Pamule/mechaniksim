@@ -58,17 +58,29 @@ export async function przejmij(naUtrate) {
   await zLimitem(B.set(r, sesja));
   return B.onValue(r, x => { if (x.val() && x.val() !== sesja) naUtrate(); }, () => {});
 }
-export function zapisz(s, nick) {
-  const u = uid(), z = { [`zapisy/${u}/dane`]: JSON.stringify(s), [`zapisy/${u}/czas`]: B.serverTimestamp() };
-  if (nick) z[`ranking/${u}`] = { nick, avatar: s.avatar, poziom: s.poziom, zarobione: Math.floor(s.zarobione), klienci: s.klienci, czas: B.serverTimestamp() };
-  return B.update(ref(''), z);
+export const zapisz = s => B.update(ref(`zapisy/${uid()}`), { dane: JSON.stringify(s), czas: B.serverTimestamp() });
+
+// ---------- rankingi ----------
+// Tydzień trafia do jednej z 4 szufladek (nr % 4), więc wyniki zostają jeszcze 3 tygodnie po zakończeniu.
+// k i z to numer tygodnia * miliard + liczba klientów albo zleceń: dzięki temu baza sortuje tylko bieżący tydzień.
+const MLD = 1e9;
+export async function opublikuj(s, nick, poziom) {
+  const u = uid(), { nr, klienci, zlecenia } = s.tydz;
+  const wynik = await Promise.allSettled([
+    B.set(ref(`ranking/${u}`), { nick, avatar: s.avatar, poziom, zarobione: Math.floor(s.zarobione), klienci: s.klienci, ...s.budynki, czas: B.serverTimestamp() }),
+    B.set(ref(`tygodnie/${nr % 4}/${u}`), { nr, nick, avatar: s.avatar, k: nr * MLD + Math.min(1e6, klienci), z: nr * MLD + Math.min(10080, zlecenia) }),
+  ]);
+  const zly = wynik.find(w => w.status === 'rejected'); if (zly) throw zly.reason;
 }
-// ranking na żywo; zwraca funkcję, która kończy nasłuch
-export function ranking(pole, cb, blad) {
-  return B.onValue(B.query(ref('ranking'), B.orderByChild(pole), B.limitToLast(50)), x => {
-    const l = []; x.forEach(d => { l.push({ uid: d.key, ...d.val() }); }); cb(l.reverse());
-  }, blad);
-}
+const lista = x => { const l = []; x.forEach(d => { l.push({ uid: d.key, ...d.val() }); }); return l.reverse(); };
+const pytanieTygodnia = (nr, pole, n) => B.query(ref(`tygodnie/${nr % 4}`), B.orderByChild(pole), B.startAt(nr * MLD + 1), B.limitToLast(n));
+const zWynikiem = (l, nr, pole) => l.filter(x => x.nr === nr).map(x => ({ ...x, wynik: x[pole] - nr * MLD }));
+// na żywo; zwracają funkcję, która kończy nasłuch
+export const rankingOgolny = (cb, blad) => B.onValue(B.query(ref('ranking'), B.orderByChild('poziom'), B.limitToLast(50)),
+  x => cb(lista(x).map(g => ({ ...g, wynik: Math.floor(g.poziom) }))), blad);
+export const rankingTygodnia = (nr, pole, cb, blad) => B.onValue(pytanieTygodnia(nr, pole, 50), x => cb(zWynikiem(lista(x), nr, pole)), blad);
+export const topTygodnia = async (nr, pole) => zWynikiem(lista(await zLimitem(B.get(pytanieTygodnia(nr, pole, 3)))), nr, pole);
+export const gracz = async u => (await zLimitem(B.get(ref(`ranking/${u}`)))).val();
 
 export function opisBledu(e) {
   const k = e?.code || e?.message || '';

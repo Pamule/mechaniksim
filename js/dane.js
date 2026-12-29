@@ -53,7 +53,7 @@ export const MAX_BUDYNEK = 25;
 export const CZASY = [30, 90, 4 * M, 10 * M, 25 * M, 50 * M, 105 * M, 3.5 * H, 6 * H, // do poziomu 10
   8 * H, 12 * H, 20 * H, 28 * H, 36 * H, 2 * DZ, 2.5 * DZ, 3 * DZ, 3.5 * DZ, 4 * DZ, 4.5 * DZ, 5 * DZ, 5.5 * DZ, 6.25 * DZ, 7 * DZ];
 // koszt awansu w punktach energii (ile zleceń trzeba na niego przerobić)
-const KOSZTY = [4, 8, 14, 22, 35, 50, 70, 95, 120, 155, 195, 240, 295, 355, 420, 490, 565, 645, 730, 820, 915, 1015, 1120, 1230];
+const KOSZTY = [3, 5, 8, 12, 16, 21, 27, 33, 40, 47, 54, 62, 70, 80, 90, 100, 112, 124, 137, 150, 165, 180, 197, 215];
 const koszt = razy => l => Math.round(wartosc(l) * KOSZTY[l - 1] * razy);
 export const BUDYNKI = {
   warsztat: { nazwa: 'Warsztat', koszt: koszt(0.8) }, garaz: { nazwa: 'Garaż', koszt: koszt(1.2) },
@@ -73,7 +73,7 @@ export const PRACOWNICY = [
   { rola: 'Wulkanizator',        typ: 'czesci',  start: 2,  krok: 1 },
   { rola: 'Spawacz',             typ: 'budowa',  start: 2,  krok: 1 },
   { rola: 'Szef pit stopu',      typ: 'garaz',   start: 10, krok: 6 },
-  { rola: 'Kierowniczka zmiany', typ: 'energia', start: 5,  krok: 4 },
+  { rola: 'Kierowniczka zmiany', typ: 'klucze',  start: 10, krok: 5 },
   { rola: 'Rzeczoznawca',        typ: 'epickie', start: 2,  krok: 1 },
   { rola: 'Dyspozytor',          typ: 'zlecenia', start: 2, krok: 1 },
   { rola: 'Elektronik',          typ: 'offline', start: 5,  krok: 4 },
@@ -83,22 +83,26 @@ export const PRACOWNICY = [
 export const OPIS_BONUSU = {
   klik: '+% siły kliknięcia', zarobek: '+% N₂O od klientów', exp: '+% EXP z napraw i zleceń',
   czesci: '-% ceny części', budowa: '-% czasu ulepszania budynków', garaz: '+% monet ze zleceń',
-  energia: '+% tempa odnawiania energii', epickie: '+% szans na epickie i legendarne części',
+  klucze: '+% szans na klucz od klienta i ze zlecenia', epickie: '+% szans na epickie i legendarne części',
   zlecenia: '-% czasu zleceń', offline: '+% N₂O pod nieobecność', tempo: '+% tempa napraw bez klikania',
 };
 export const MAX_ZNIZKA = { budowa: 50, czesci: 50, zlecenia: 50 }; // górna granica bonusów, które coś skracają
-export const POZIOMY_WYBORU = [2, 5, 10, 16, 24, 34, 46, 60, 75, 90, 105, 120]; // poziom mechanika za kolejny wybór
+export const POZIOMY_WYBORU = [5, 10, 16, 23, 31, 39, 48, 57, 67, 78, 89, 100]; // poziom mechanika za kolejny wybór
 export const MAX_PRACOWNIK = 25;
-export const kosztPracownika = (i, l) => Math.round(wartosc(l) * (4 + 2 * l) * (1 + i * 0.05)); // monety
+export const kosztPracownika = (i, l) => Math.round(wartosc(l) * (3 + 0.7 * l) * (1 + i * 0.05)); // monety
 export const czasPracownika = l => Math.min(4 * 3600, Math.round(30 * 1.32 ** (l - 1)));
 
-// zlecenia w garażu: czas w s, koszt energii, od którego poziomu garażu
-export const ZLECENIA = [
-  { czas: 60, energia: 4, garaz: 1 }, { czas: 300, energia: 10, garaz: 1 },
-  { czas: 900, energia: 18, garaz: 2 }, { czas: 1800, energia: 28, garaz: 4 },
-  { czas: 3600, energia: 40, garaz: 6 }, { czas: 7200, energia: 60, garaz: 8 },
-  { czas: 4 * 3600, energia: 80, garaz: 11 }, { czas: 8 * 3600, energia: 100, garaz: 14 },
-];
+// zlecenia w garażu: losowy czas w minutach, każda minuta to 1 punkt energii
+export const ZLECENIE_MIN = 1, ZLECENIE_MAX = 10;
+// rodzaj decyduje, w co idzie nagroda (mnożniki monet i EXP), szansa = jak często się trafia
+export const RODZAJE = {
+  monety: { nazwa: 'Więcej monet', monety: 1.5, exp: 0.4, szansa: 0.35 },
+  exp:    { nazwa: 'Więcej EXP',   monety: 0.4, exp: 1.6, szansa: 0.35 },
+  rowno:  { nazwa: 'Po równo',     monety: 1,   exp: 1,   szansa: 0.3 },
+};
+export const PREMIA = [0.8, 1.3];           // losowy rozrzut osobno dla monet i EXP
+export const SZANSA_CZESCI = 0.4;           // jak często zlecenie wymaga części
+export const SZANSA_KLUCZA = 0.008;         // za każdą minutę zlecenia
 export const NAZWY_NAPRAW = ['Naprawa rozrusznika', 'Regeneracja głowicy', 'Regeneracja turbiny', 'Czyszczenie wtrysków',
   'Naprawa maglownicy', 'Wymiana sondy lambda', 'Naprawa skrzyni biegów', 'Serwis klimatyzacji', 'Wymiana amortyzatorów',
   'Programowanie ECU', 'Uszczelnienie silnika', 'Geometria 3D kół', 'Wymiana filtra DPF', 'Kalibracja turbo', 'Naprawa wydechu',
@@ -115,8 +119,8 @@ export const SKRZYNKA_DZIENNIE = 3, SKRZYNKA_PRZERWA = 30 * 60e3;
 
 export const RANGI = [[1, 'Street Fixer'], [25, 'Engine Tuner'], [60, 'Turbo Tech'], [120, 'Nitro Specialist'], [250, 'Chief Engineer']];
 
-export const ENERGIA_MAX = 100, ENERGIA_CO = 60e3; // 1 punkt na minutę
-export const ENERGIA_PAKIET = 50, ENERGIA_KLUCZE = 3, ENERGIA_ZAKUPY = 3;
+export const ENERGIA_MAX = 100;                    // raz na dobę, o północy, energia wraca do 100
+export const ENERGIA_PAKIET = 25, ENERGIA_KLUCZE = 1;
 export const NITRO = { klucze: 2, czas: 5 * 60e3, mnoznik: 2 };
 // boost pracowników od N₂O na koncie: 1 mln daje 0,05%, potem rośnie coraz wolniej
 export const BOOST_OD = 1e6;
@@ -126,12 +130,12 @@ export const RESET_N2O = 10e6, RESET_OPCJE = 5;
 // zebrane = N₂O od ostatniego resetu, opcje = ile odblokowanych, boost = suma dotychczasowych boostów
 export const zyskResetu = (zebrane, opcje, boost) =>
   Math.max(0.05, Math.round(0.5 * (zebrane / RESET_N2O / (1 + boost) ** 2) ** 0.18 * (1 + 0.15 * (opcje - RESET_OPCJE)) * 100) / 100);
-export const KLUCZE_Z_NAPRAW = 10; // limit dzienny
+export const KLUCZE_Z_NAPRAW = 10, SZANSA_KLUCZA_KLIENT = 0.03; // limit dzienny
 export const KLIKI_NA_SEKUNDE = 12;
 export const expNaPoziom = l => Math.round(50 * l ** 1.6);
 export const expBaza = l => 5 + 0.8 * l;                 // średnio za klienta
 export const EXP_LOS = [0.5, 1.5];                       // losowy rozrzut EXP za klienta
-export const expZlecenia = (l, energia) => energia * expBaza(l) * 0.8;
+export const expZlecenia = (l, energia) => energia * expBaza(l) * 3;
 export const pracaKlienta = l => 20 + Math.min(20, Math.floor(l / 5)); // ile pracy trzeba na jednego klienta (1 praca = 1 kliknięcie albo 1 sekunda)
 export const limitOffline = dom => (2 + (dom - 1) * 0.5) * 3600; // sekundy
 export const OFFLINE_WYDAJNOSC = 0.5;
@@ -158,3 +162,9 @@ export const OSIAGNIECIA = [
   { id: 'z1m',  nazwa: 'Pierwszy milion',    opis: 'Zdobądź 1 000 000 monet',              cel: 1e6,  ile: s => s.zarobione, klucze: 3 },
   { id: 'z10m', nazwa: 'Dziesięć milionów',  opis: 'Zdobądź 10 000 000 monet',             cel: 1e7,  ile: s => s.zarobione, klucze: 5 },
 ];
+
+// ranking tygodniowy: tydzień zaczyna się w poniedziałek o północy (latem o 1:00)
+export const TYDZIEN = 604800000, TYDZIEN_START = 342000000;
+export const nrTygodnia = t => Math.floor((t - TYDZIEN_START) / TYDZIEN);
+export const koniecTygodnia = nr => TYDZIEN_START + (nr + 1) * TYDZIEN;
+export const NAGRODY_TOP = [50, 30, 10]; // klucze za 1., 2. i 3. miejsce

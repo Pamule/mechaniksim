@@ -1,5 +1,5 @@
 // Gra działa też bez internetu. Najpierw sieć (świeża wersja), a gdy jej brak, kopia z pamięci.
-const PAMIEC = 'mechaniksim-3';
+const PAMIEC = 'mechaniksim-4';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys()
   .then(k => Promise.all(k.filter(x => x.startsWith('mechaniksim-') && x !== PAMIEC).map(x => caches.delete(x)))).then(() => self.clients.claim())));

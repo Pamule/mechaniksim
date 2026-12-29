@@ -6,14 +6,15 @@ const dzien = t => { const d = new Date(t); return `${d.getFullYear()}-${d.getMo
 
 export function nowaGra(t) {
   const s = {
-    v: 3, idGry: Math.random().toString(36).slice(2) + t.toString(36), utworzona: t, ostatnio: t,
+    v: 4, idGry: Math.random().toString(36).slice(2) + t.toString(36), utworzona: t, ostatnio: t,
     monety: 0, zarobione: 0, klucze: 3, n2o: 0, n2oRun: 0, n2oRazem: 0, exp: 0, poziom: 1, gwiazdki: 0, klienci: 0, klikniecia: 0,
     opcje: Array(12).fill(0), rekordOpcji: 0, kupionaPiata: false, boost: 0, resety: 0,
     budynki: { warsztat: 1, garaz: 1, sklep: 1, dom: 1 }, budowy: {},
     czesci: Array(12).fill(0), pracownicy: Array(12).fill(0), szkolenie: null, avatar: 0,
     klient: { nazwa: D.NAZWY_NAPRAW[28], praca: 0, kliki: 0 },
-    energia: D.ENERGIA_MAX, energiaOd: t, oferty: [], zlecenie: null, wykonane: 0,
+    energia: D.ENERGIA_MAX, oferty: [], zlecenie: null, wykonane: 0,
     nitroDo: 0, skrzynkaOd: 0, odebrane: {}, dzis: null,
+    tydz: { nr: D.nrTygodnia(t), klienci: 0, zlecenia: 0 }, sprawdzonyTydzien: D.nrTygodnia(t) - 1,
   };
   nowyDzien(s, t); uzupelnijOferty(s);
   return s;
@@ -26,6 +27,10 @@ export function wczytaj(dane, t) {
   for (const k of ['opcje', 'czesci', 'pracownicy']) s[k] = Array.from({ length: 12 }, (_, i) => +(dane[k]?.[i] ?? 0));
   if (s.ostatnio > t) s.ostatnio = t;
   if ((dane.v || 1) < 3) przenies(s, dane);
+  if (s.v < 4) { // nowe zlecenia i energia raz na dobę
+    s.oferty = []; delete s.energiaOd; s.v = 4;
+    if (s.zlecenie && !s.zlecenie.nagroda) s.zlecenie.nagroda = { monety: Math.round(D.wartosc(s.budynki.garaz) * 10), exp: Math.round(D.expZlecenia(s.poziom, 5)), klucze: 0 };
+  }
   return s;
 }
 
@@ -34,7 +39,7 @@ function przenies(s, dane) {
   for (const b in s.budynki) { s.budynki[b] = Math.min(D.MAX_BUDYNEK, s.budynki[b]); if (s.budynki[b] >= D.MAX_BUDYNEK) delete s.budowy[b]; }
   s.monety = Math.floor(Math.min(s.monety, D.wartosc(s.budynki.garaz) * 300)); s.zarobione = s.monety;
   s.n2o = 0; s.n2oRun = 0; s.n2oRazem = 0; s.nitroDo = 0; s.boost = (dane.bonusResetu || 0) / 100; delete s.bonusResetu;
-  s.exp = Math.min(s.exp, D.expNaPoziom(s.poziom) - 1); s.v = 3; s.przeniesiony = true;
+  s.exp = Math.min(s.exp, D.expNaPoziom(s.poziom) - 1); s.przeniesiony = true;
 }
 
 // który z dwóch zapisów jest dalej (ta sama gra: nowsza wersja, potem wyższy poziom i EXP; inna gra: nowsza)
@@ -44,7 +49,9 @@ export const lepszy = (a, b) => !a ? b : !b ? a
 
 function nowyDzien(s, t) {
   const d = dzien(t);
-  if (s.dzis?.data !== d) s.dzis = { data: d, skrzynki: 0, klucze: 0, energia: 0 };
+  if (s.dzis?.data !== d) { s.dzis = { data: d, skrzynki: 0, klucze: 0 }; s.energia = Math.max(s.energia, D.ENERGIA_MAX); }
+  const nr = D.nrTygodnia(t);
+  if (s.tydz.nr !== nr) s.tydz = { nr, klienci: 0, zlecenia: 0 };
 }
 
 // ---------- bonusy ----------
@@ -87,9 +94,9 @@ function pracuj(s, ile, t, reczna) {
     const zysk = zaKlienta(s, t), reszta = s.klient.praca - cel;
     w ??= { ilu: 0, zysk: 0, exp: 0, klucz: 0 };
     const exp = expZa(s, D.expBaza(s.poziom) * (D.EXP_LOS[0] + Math.random() * (D.EXP_LOS[1] - D.EXP_LOS[0])));
-    s.klienci++; s.gwiazdki += 3 + Math.round(2 * Math.min(1, s.klient.kliki / cel));
+    s.klienci++; s.tydz.klienci++; s.gwiazdki += 3 + Math.round(2 * Math.min(1, s.klient.kliki / cel));
     zbierz(s, zysk); dodajExp(s, exp); w.ilu++; w.exp += exp; w.zysk += zysk;
-    if (s.dzis.klucze < D.KLUCZE_Z_NAPRAW && Math.random() < 0.03) { w.klucz++; s.klucze++; s.dzis.klucze++; }
+    if (s.dzis.klucze < D.KLUCZE_Z_NAPRAW && Math.random() < D.SZANSA_KLUCZA_KLIENT * (1 + bonus(s, 'klucze'))) { w.klucz++; s.klucze++; s.dzis.klucze++; }
     s.klient = { nazwa: D.NAZWY_NAPRAW[los(0, D.NAZWY_NAPRAW.length - 1)], praca: reszta, kliki: 0 };
   }
   return w;
@@ -120,13 +127,8 @@ export function uplyw(s, t) {
   }
   s.ostatnio = Math.max(s.ostatnio, t);
 
-  const co = D.ENERGIA_CO / (1 + bonus(s, 'energia'));
-  if (s.energia >= D.ENERGIA_MAX) s.energiaOd = t;
-  else { const n = Math.floor((t - s.energiaOd) / co);
-    if (n > 0) { s.energia = Math.min(D.ENERGIA_MAX, s.energia + n); s.energiaOd += n * co; } }
-
   const gotowe = [];
-  for (const b in s.budowy) if (s.budowy[b].do <= t) { s.budynki[b]++; delete s.budowy[b]; gotowe.push(b); if (b === 'garaz') { s.oferty = []; } }
+  for (const b in s.budowy) if (s.budowy[b].do <= t) { s.budynki[b]++; delete s.budowy[b]; gotowe.push(b); }
   if (s.szkolenie && s.szkolenie.do <= t) { s.pracownicy[s.szkolenie.i]++; gotowe.push('pracownik'); s.szkolenie = null; }
   uzupelnijOferty(s);
   return { raport, gotowe, klient };
@@ -223,43 +225,44 @@ export function otworzSkrzynke(s, typ, t) {
 }
 
 // ---------- garaż ----------
+const zakres = ([a, b]) => a + Math.random() * (b - a);
+function rodzaj() { let r = Math.random(); for (const k in D.RODZAJE) if ((r -= D.RODZAJE[k].szansa) < 0) return k; return 'rowno'; }
 export function uzupelnijOferty(s) {
-  const pula = D.ZLECENIA.map((z, i) => i).filter(i => D.ZLECENIA[i].garaz <= s.budynki.garaz);
+  const dostepne = D.CZESCI.filter(c => s.budynki.sklep >= c.sklep).length;
   while (s.oferty.length < 3) {
-    const nazwy = D.NAZWY_NAPRAW.filter(n => !s.oferty.some(o => o.nazwa === n));
-    // pierwsza oferta zawsze krótka i bez części, żeby nigdy nie utknąć
-    const latwa = !s.oferty.some(o => o.typ === 0 && !Object.keys(o.czesci).length), typ = latwa ? 0 : pula[los(0, pula.length - 1)], czesci = {};
-    if (!latwa) czesci[los(0, D.CZESCI.filter(c => s.budynki.sklep >= c.sklep).length - 1)] = los(1, 2 + Math.min(3, typ));
-    s.oferty.push({ nazwa: nazwy[los(0, nazwy.length - 1)], typ, czesci, premia: 1 + los(0, 6) / 10, klucze: Math.random() < 0.15 + typ * 0.08 ? los(1, 1 + Math.ceil(typ / 2)) : 0 });
+    const nazwy = D.NAZWY_NAPRAW.filter(n => !s.oferty.some(o => o.nazwa === n)), min = los(D.ZLECENIE_MIN, D.ZLECENIE_MAX), czesci = {};
+    // zawsze jest choć jedno zlecenie bez części, żeby nigdy nie utknąć
+    if (s.oferty.some(o => !Object.keys(o.czesci).length) && Math.random() < D.SZANSA_CZESCI) czesci[los(0, dostepne - 1)] = los(1, 1 + Math.ceil(min / 3));
+    s.oferty.push({ nazwa: nazwy[los(0, nazwy.length - 1)], min, rodzaj: rodzaj(), czesci, pm: zakres(D.PREMIA), pe: zakres(D.PREMIA),
+      klucze: Math.random() < min * D.SZANSA_KLUCZA * (1 + bonus(s, 'klucze')) ? 1 : 0 });
   }
 }
 export function nagrodaZlecenia(s, o) {
-  const z = D.ZLECENIA[o.typ], czesci = Object.entries(o.czesci).reduce((a, [i, n]) => a + cenaCzesci(s, +i, n), 0);
+  const r = D.RODZAJE[o.rodzaj], czesci = Object.entries(o.czesci).reduce((a, [i, n]) => a + cenaCzesci(s, +i, n), 0);
   return {
-    monety: Math.round(z.energia * D.wartosc(s.budynki.garaz) * o.premia * (1 + bonus(s, 'garaz')) + czesci * 1.2), // zużyte części zwracają się z górką
-    exp: expZa(s, D.expZlecenia(s.poziom, z.energia)), klucze: o.klucze,
+    monety: Math.round(o.min * D.wartosc(s.budynki.garaz) * r.monety * o.pm * (1 + bonus(s, 'garaz')) + czesci * 1.2), // zużyte części zwracają się z górką
+    exp: expZa(s, D.expZlecenia(s.poziom, o.min) * r.exp * o.pe), klucze: o.klucze,
   };
 }
-export const czasZlecenia = (s, o) => Math.round(D.ZLECENIA[o.typ].czas * (1 - bonus(s, 'zlecenia')));
+export const czasZlecenia = (s, o) => Math.max(60, Math.round(o.min * 60 * (1 - bonus(s, 'zlecenia')))); // nigdy krócej niż minuta
 export function zacznijZlecenie(s, nr, t) {
-  const o = s.oferty[nr], z = o && D.ZLECENIA[o.typ];
-  if (!o || s.zlecenie || s.energia < z.energia || !maCzesci(s, o.czesci)) return false;
-  if (s.energia >= D.ENERGIA_MAX) s.energiaOd = t;
-  s.energia -= z.energia; zabierz(s, o.czesci);
+  const o = s.oferty[nr];
+  if (!o || s.zlecenie || s.energia < o.min || !maCzesci(s, o.czesci)) return false;
+  s.energia -= o.min; zabierz(s, o.czesci);
   s.zlecenie = { ...o, od: t, do: t + czasZlecenia(s, o) * 1000, nagroda: nagrodaZlecenia(s, o) };
   s.oferty.splice(nr, 1); uzupelnijOferty(s);
   return true;
 }
 export function odbierzZlecenie(s, t) {
   if (!s.zlecenie || s.zlecenie.do > t) return null;
-  const n = !s.zlecenie.nagroda ? nagrodaZlecenia(s, s.zlecenie) : s.zlecenie.nagroda;
-  zarob(s, n.monety); dodajExp(s, n.exp); s.klucze += n.klucze; s.wykonane++; s.zlecenie = null;
+  const n = s.zlecenie.nagroda;
+  zarob(s, n.monety); dodajExp(s, n.exp); s.klucze += n.klucze; s.wykonane++; s.tydz.zlecenia++; s.zlecenie = null;
   return n;
 }
 export function noweOferty(s) { if (s.klucze < 1) return false; s.klucze--; s.oferty = []; uzupelnijOferty(s); return true; }
 export function kupEnergie(s) {
-  if (s.dzis.energia >= D.ENERGIA_ZAKUPY || s.klucze < D.ENERGIA_KLUCZE) return false;
-  s.klucze -= D.ENERGIA_KLUCZE; s.energia += D.ENERGIA_PAKIET; s.dzis.energia++; return true;
+  if (s.klucze < D.ENERGIA_KLUCZE) return false;
+  s.klucze -= D.ENERGIA_KLUCZE; s.energia += D.ENERGIA_PAKIET; return true;
 }
 export function wlaczNitro(s, t) {
   if (s.klucze < D.NITRO.klucze) return false;

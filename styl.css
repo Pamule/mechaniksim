@@ -96,6 +96,10 @@ input{width:100%;font-size:16px;background:#101b29;border:2px solid #5b728c;bord
 .blad{color:#ffb0a8;font-weight:600;min-height:1.3em}
 .lista{list-style:none;padding:0;display:grid;gap:4px}
 .lista li{display:grid;grid-template-columns:34px 36px 1fr auto;gap:8px;align-items:center;background:var(--blat);border-radius:9px;padding:5px 10px 5px 5px;font-weight:600}
+
+.lista li:has(>button){display:block;padding:0}.lista button{width:100%;border:0;background:none;text-align:left;font-weight:600;display:grid;grid-template-columns:34px 36px 1fr auto;gap:8px;align-items:center;padding:5px 10px 5px 5px}
+.lista button>span:first-child{text-align:center;font-weight:700}.lista button>span:nth-child(3){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lista small{display:block;color:var(--lampa);font-size:.8rem}
+.rodzaj{font-weight:700;font-size:.9rem}.r-monety{color:var(--lampa)}.r-exp{color:#8fe486}.r-rowno{color:#62b6ff}
 .lista li.moj{background:var(--szafka)}.lista img{width:36px;height:36px;object-fit:cover;object-position:top;border-radius:7px;background:#222}
 .lista li>span:first-child{text-align:center;font-weight:700}.lista li>span:nth-child(3){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .awatary{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}

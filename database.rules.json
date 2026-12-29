@@ -1,15 +1,27 @@
 {
   "rules": {
+    ".read": false,
+    ".write": false,
     "mechaniksim": {
       "zapisy": {
         "$uid": {
           ".read": "auth != null && auth.uid === $uid",
           ".write": "auth != null && auth.uid === $uid",
-          "nick": { ".validate": "newData.isString() && newData.val().length >= 3 && newData.val().length <= 16 && newData.parent().parent().parent().child('nicki/' + newData.val().toLowerCase()).val() === auth.uid" },
-          "dane": { ".validate": "newData.isString() && newData.val().length < 20000" },
-          "sesja": { ".validate": "newData.isString() && newData.val().length < 40" },
-          "czas": { ".validate": "newData.isNumber()" },
-          "$inne": { ".validate": false }
+          "nick": {
+            ".validate": "newData.isString() && newData.val().length >= 3 && newData.val().length <= 16 && newData.parent().parent().parent().child('nicki/' + newData.val().toLowerCase()).val() === auth.uid"
+          },
+          "dane": {
+            ".validate": "newData.isString() && newData.val().length < 20000"
+          },
+          "sesja": {
+            ".validate": "newData.isString() && newData.val().length < 40"
+          },
+          "czas": {
+            ".validate": "newData.isNumber()"
+          },
+          "$inne": {
+            ".validate": false
+          }
         }
       },
       "nicki": {
@@ -21,17 +33,78 @@
       },
       "ranking": {
         ".read": true,
-        ".indexOn": ["poziom", "zarobione", "klienci"],
+        ".indexOn": [
+          "poziom",
+          "zarobione",
+          "klienci"
+        ],
         "$uid": {
           ".write": "auth != null && auth.uid === $uid",
           ".validate": "newData.hasChildren(['nick', 'avatar', 'poziom', 'zarobione', 'klienci', 'czas'])",
-          "nick": { ".validate": "newData.isString() && newData.val().length <= 16 && newData.parent().parent().parent().child('nicki/' + newData.val().toLowerCase()).val() === auth.uid" },
-          "avatar": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 11" },
-          "poziom": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5000" },
-          "zarobione": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 1e30" },
-          "klienci": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 1e9" },
-          "czas": { ".validate": "newData.val() === now" },
-          "$inne": { ".validate": false }
+          "nick": {
+            ".validate": "newData.isString() && newData.val().length <= 16 && newData.parent().parent().parent().child('nicki/' + newData.val().toLowerCase()).val() === auth.uid"
+          },
+          "avatar": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 11"
+          },
+          "poziom": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5000"
+          },
+          "zarobione": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 1e30"
+          },
+          "klienci": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 1e9"
+          },
+          "czas": {
+            ".validate": "newData.val() === now"
+          },
+          "warsztat": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 25"
+          },
+          "garaz": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 25"
+          },
+          "sklep": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 25"
+          },
+          "dom": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 25"
+          },
+          "$inne": {
+            ".validate": false
+          }
+        }
+      },
+      "tygodnie": {
+        "$slot": {
+          ".read": true,
+          ".indexOn": [
+            "k",
+            "z"
+          ],
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && newData.exists()",
+            ".validate": "newData.hasChildren(['nr', 'nick', 'avatar', 'k', 'z']) && (($slot === '0' && newData.child('nr').val() % 4 === 0) || ($slot === '1' && newData.child('nr').val() % 4 === 1) || ($slot === '2' && newData.child('nr').val() % 4 === 2) || ($slot === '3' && newData.child('nr').val() % 4 === 3))",
+            "nr": {
+              ".validate": "newData.isNumber() && now >= newData.val() * 604800000 + 342000000 && now < newData.val() * 604800000 + 946800000"
+            },
+            "nick": {
+              ".validate": "newData.isString() && newData.val().length <= 16 && newData.parent().parent().parent().parent().child('nicki/' + newData.val().toLowerCase()).val() === auth.uid"
+            },
+            "avatar": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 11"
+            },
+            "k": {
+              ".validate": "newData.isNumber() && newData.val() >= newData.parent().child('nr').val() * 1000000000 && newData.val() <= newData.parent().child('nr').val() * 1000000000 + 1000000"
+            },
+            "z": {
+              ".validate": "newData.isNumber() && newData.val() >= newData.parent().child('nr').val() * 1000000000 && newData.val() <= newData.parent().child('nr').val() * 1000000000 + 10080"
+            },
+            "$inne": {
+              ".validate": false
+            }
+          }
         }
       }
     }

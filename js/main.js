@@ -37,13 +37,15 @@ const pamiec = {
   usun(u) { try { localStorage.removeItem(klucz(u)); } catch { /* j.w. */ } },
 };
 const wczytajAlbo = x => x ? G.wczytaj(x, t()) : G.nowaGra(t());
-let ostatniaChmura = 0;
+let ostatniaChmura = 0, bladRankingu = false;
 function zapisz(chmura) {
   if (stop || laduje) return;
   pamiec.zapisz(konto, s);
   if (konto && polaczenie && (chmura || Date.now() - ostatniaChmura > 30e3)) {
     ostatniaChmura = Date.now();
-    C.zapisz(s, nick).catch(e => dymek(C.opisBledu(e)));
+    C.zapisz(s).catch(e => dymek(C.opisBledu(e)));
+    if (nick) C.opublikuj(s, nick, Math.floor((s.poziom + Math.min(0.9999, s.exp / D.expNaPoziom(s.poziom))) * 1e4) / 1e4)
+      .catch(e => { if (!bladRankingu) dymek(`Ranking: ${C.opisBledu(e)}`); bladRankingu = true; });
   }
 }
 
@@ -91,7 +93,7 @@ function budynek(b) {
 const MIEJSCA = { warsztat: 'Warsztat', garaz: 'Garaż', sklep: 'Sklep', ekipa: 'Pracownicy', dom: 'Dom' };
 const uwaga = {
   warsztat: () => G.moznaReset(s),
-  garaz: () => s.zlecenie ? s.zlecenie.do <= t() : s.energia >= 60, sklep: () => G.skrzynkaGotowa(s, t()),
+  garaz: () => s.zlecenie ? s.zlecenie.do <= t() : s.energia >= D.ZLECENIE_MAX, sklep: () => G.skrzynkaGotowa(s, t()),
   ekipa: () => G.wybory(s) > 0, dom: () => G.doOdebrania(s).length > 0,
 };
 const NAZWA_WYM = { warsztat: 'Warsztat', sklep: 'Sklep', garaz: 'Garaż', dom: 'Dom', mechanik: 'Poziom mechanika', ekipa: 'Pracownicy' };
@@ -125,11 +127,11 @@ const EKRANY = {
     const z = s.zlecenie, nagr = o => { const n = o.nagroda || G.nagrodaZlecenia(s, o); return `${monety(n.monety)}, ${ile(n.exp)} EXP${n.klucze ? `, ${klucze(n.klucze)}` : ''}`; };
     return [
       ['tyt', '<h1>Garaż</h1>'],
-      ['en', `<section class="budynek"><div class="glowa"><h3>Energia ${s.energia}/${D.ENERGIA_MAX}</h3><span class="cichy">+1 co ${czas(D.ENERGIA_CO / (1 + G.bonus(s, 'energia')))}</span></div><div class="pasek zolty"><i style="width:${Math.min(100, s.energia)}%"></i></div>
-        ${guz('energia', `Dokup ${D.ENERGIA_PAKIET} energii za ${klucze(D.ENERGIA_KLUCZE)}<small>Dziś zostało: ${D.ENERGIA_ZAKUPY - s.dzis.energia}</small>`, s.dzis.energia < D.ENERGIA_ZAKUPY && s.klucze >= D.ENERGIA_KLUCZE, 'drugi')}</section>`],
+      ['en', `<section class="budynek"><div class="glowa"><h3>Energia ${s.energia}/${D.ENERGIA_MAX}</h3><span class="cichy">O północy wraca do ${D.ENERGIA_MAX}</span></div><div class="pasek zolty"><i style="width:${Math.min(100, s.energia)}%"></i></div>
+        ${guz('energia', `Dodaj ${D.ENERGIA_PAKIET} energii za ${klucze(D.ENERGIA_KLUCZE)}`, s.klucze >= D.ENERGIA_KLUCZE, 'drugi')}</section>`],
       ['akt', !z ? '' : `<section class="budynek" style="background:var(--blat2)"><h3>${z.nazwa}</h3><p class="cichy">${nagr(z)}</p>${pasekCzasu(z)}<div class="rzad">${z.do <= t() ? guz('odbierz', 'Odbierz nagrodę', true, 'zielony') : `<span>Zostało: ${odlicz(z)}</span>${guzPomin('zlecenie', z)}`}</div></section>`],
-      ['of', `<div class="tryb"><h2>Zlecenia</h2>${guz('oferty', 'Wymień za 1 klucz', s.klucze > 0, 'drugi')}</div><div class="siatka">${s.oferty.map((o, i) => { const d = D.ZLECENIA[o.typ], cz = G.maCzesci(s, o.czesci), en = s.energia >= d.energia;
-        return `<div class="karta" style="grid-template-columns:1fr auto"><div><h3>${o.nazwa}</h3><div class="cichy">${czas(G.czasZlecenia(s, o) * 1000)}, ${d.energia} energii</div><div class="cichy">${nagr(o)}</div>${czesciHtml(o.czesci)}</div>
+      ['of', `<div class="tryb"><h2>Zlecenia</h2>${guz('oferty', 'Wymień za 1 klucz', s.klucze > 0, 'drugi')}</div><div class="siatka">${s.oferty.map((o, i) => { const cz = G.maCzesci(s, o.czesci), en = s.energia >= o.min;
+        return `<div class="karta" style="grid-template-columns:1fr auto"><div><h3>${o.nazwa}</h3><div class="rodzaj r-${o.rodzaj}">${D.RODZAJE[o.rodzaj].nazwa}</div><div class="cichy">${czas(G.czasZlecenia(s, o) * 1000)}, ${o.min} ${odm(o.min, 'punkt', 'punkty', 'punktów')} energii</div><div class="cichy">${nagr(o)}</div>${czesciHtml(o.czesci)}</div>
         ${guz('zlecenie', z ? 'Garaż zajęty' : !cz ? 'Brak części' : !en ? 'Za mało energii' : 'Zacznij', !z && cz && en, '', i)}</div>`; }).join('')}</div>`],
       ['bud', budynek('garaz')],
     ];
@@ -258,9 +260,10 @@ const AKCJE = {
   nowaTak: () => { okno.close(); s = G.nowaGra(t()); zapisz(true); AKCJE.idz('warsztat'); },
   avatar: () => pokaz(`<h2>Avatar</h2><p class="cichy">Do wyboru masz siebie i zatrudnione osoby.</p><div class="awatary">${D.PRACOWNICY.map((p, i) => `<button data-a="avatarUstaw" data-b="${i}" aria-label="${p.rola}" aria-pressed="${s.avatar === i}" ${i === 0 || s.pracownicy[i] ? '' : 'disabled'}><img src="assets/pracownik${i + 1}.webp" alt=""></button>`).join('')}</div><div class="rzad">${zamknij}</div>`),
   avatarUstaw: b => { s.avatar = +b; okno.close(); zapisz(true); },
-  staty: () => pokaz(`<h2>Statystyki</h2><dl class="staty">${[[`${N} za klienta`, ile(G.zaKlienta(s, t()))], ['Czas naprawy bez klikania', G.tempo(s) ? czas(G.czasKlienta(s) * 1000) : 'brak'], ['Monety łącznie', ile(s.zarobione)], [`${N} łącznie`, ile(s.n2oRazem)], ['Naprawieni klienci', ile(s.klienci)], ['Gwiazdki od klientów', ile(s.gwiazdki)], ['Kliknięcia', ile(s.klikniecia)], ['Zlecenia w garażu', ile(s.wykonane)], ['Resety warsztatu', s.resety], [`Boost do ${N}`, razy(s.boost)], ['Klucze z napraw dzisiaj', `${s.dzis.klucze}/${D.KLUCZE_Z_NAPRAW}`]].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl><div class="rzad">${zamknij}</div>`),
-  ranking: () => pokazRanking('poziom'),
+  staty: () => pokaz(`<h2>Statystyki</h2><dl class="staty">${[[`${N} za klienta`, ile(G.zaKlienta(s, t()))], ['Czas naprawy bez klikania', G.tempo(s) ? czas(G.czasKlienta(s) * 1000) : 'brak'], ['Monety łącznie', ile(s.zarobione)], [`${N} łącznie`, ile(s.n2oRazem)], ['Naprawieni klienci', ile(s.klienci)], ['Gwiazdki od klientów', ile(s.gwiazdki)], ['Kliknięcia', ile(s.klikniecia)], ['Zlecenia w garażu', ile(s.wykonane)], ['Klienci w tym tygodniu', ile(s.tydz.klienci)], ['Zlecenia w tym tygodniu', ile(s.tydz.zlecenia)], ['Resety warsztatu', s.resety], [`Boost do ${N}`, razy(s.boost)], ['Klucze z napraw dzisiaj', `${s.dzis.klucze}/${D.KLUCZE_Z_NAPRAW}`]].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl><div class="rzad">${zamknij}</div>`),
+  ranking: () => pokazRanking('ogolny'),
   rankingPole: b => pokazRanking(b),
+  gracz: b => pokazGracza(b),
   konto: () => konto ? pokaz(`<h2>Konto</h2><p>${esc(nick || '')}<br><span class="cichy">${esc(C.email())}</span></p><form data-f="nick"><label>Nowy nick<input name="nick" maxlength="16" value="${esc(nick || '')}" autocomplete="nickname" required></label><p class="blad" role="alert"></p><div class="rzad"><button class="guz">Zmień nick</button></div></form><div class="rzad">${guz('wyloguj', 'Wyloguj się', true, 'drugi')}${zamknij}</div>`) : oknoLogowania('zaloz'),
   formularz: b => oknoLogowania(b),
   wyloguj: async () => { zapisz(true); okno.close(); await C.wyloguj(); },
@@ -301,16 +304,53 @@ document.addEventListener('submit', async e => {
   catch (x) { b.textContent = C.opisBledu(x); }
   g.disabled = false;
 });
-function pokazRanking(pole) {
+let ostatniRanking = 'ogolny';
+const TYG = { k: 'Klienci', z: 'Zlecenia' };
+const zakladki = (l, akt) => `<div class="wybor" style="width:fit-content;margin-bottom:10px">${l.map(([k, n, on]) => `<button data-a="rankingPole" data-b="${k}" aria-pressed="${on ?? k === akt}">${n}</button>`).join('')}</div>`;
+const awatar = x => `<img src="assets/pracownik${Math.min(11, Math.max(0, x.avatar | 0)) + 1}.webp" alt="">`;
+function pokazRanking(co) { // 'ogolny', 'k' albo 'z'
   if (!C.wlaczona) return;
-  if (konto) zapisz(true);
+  ostatniRanking = co; if (konto) zapisz(true);
+  const tyg = co !== 'ogolny', nr = D.nrTygodnia(t());
   let koniec = null;
-  pokaz(`<h2>Ranking</h2><div class="wybor" style="width:fit-content">${[['poziom', 'Poziom'], ['zarobione', 'Zarobek'], ['klienci', 'Klienci']].map(([k, n]) => `<button data-a="rankingPole" data-b="${k}" aria-pressed="${k === pole}">${n}</button>`).join('')}</div><div id="rlista" style="margin-top:12px"><p class="cichy">Wczytuję…</p></div>${konto ? '' : '<p class="cichy">Zaloguj się, żeby trafić na listę.</p>'}<div class="rzad">${zamknij}</div>`, { koniec: () => koniec?.() });
+  pokaz(`<h2>Ranking</h2>${zakladki([['ogolny', 'Ogólny', !tyg], ['k', 'Tygodniowy', tyg]])}
+    ${tyg ? `${zakladki(Object.entries(TYG), co)}<p class="cichy">Do końca: ${odlicz({ do: D.koniecTygodnia(nr) })}. Pierwsza trójka w każdej kategorii dostaje ${D.NAGRODY_TOP.slice(0, 2).join(', ')} i ${klucze(D.NAGRODY_TOP[2])}.</p>` : '<p class="cichy">Liczy się poziom mechanika. Dotknij gracza, żeby zobaczyć jego budynki.</p>'}
+    <div id="rlista"><p class="cichy">Wczytuję…</p></div>${konto ? '' : '<p class="cichy">Zaloguj się, żeby trafić na listę.</p>'}<div class="rzad">${zamknij}</div>`, { koniec: () => koniec?.() });
+  zywe();
+  const naListe = l => { const r = $('#rlista'); if (r) r.innerHTML = !l.length ? `<p>${tyg ? 'W tym tygodniu nikt jeszcze nie ma wyniku.' : 'Nikogo tu jeszcze nie ma.'} Zajmij pierwsze miejsce.</p>`
+    : `<ol class="lista">${l.map((x, i) => `<li class="${x.uid === konto ? 'moj' : ''}"><button data-a="gracz" data-b="${esc(x.uid)}"><span>${i + 1}</span>${awatar(x)}<span>${esc(x.nick)}${tyg && i < 3 ? `<small>${klucze(D.NAGRODY_TOP[i])}</small>` : ''}</span><span class="liczba">${ile(x.wynik)}</span></button></li>`).join('')}</ol>`; };
+  const blad = e => { const r = $('#rlista'); if (r) r.innerHTML = `<p class="blad">${esc(C.opisBledu(e))}</p>`; };
+  try { koniec = tyg ? C.rankingTygodnia(nr, co, naListe, blad) : C.rankingOgolny(naListe, blad); }
+  catch { $('#rlista').innerHTML = '<p class="blad">Ranking jeszcze się ładuje. Spróbuj za chwilę.</p>'; }
+}
+async function pokazGracza(u) {
+  const wroc = `<div class="rzad">${guz('rankingPole', 'Wróć do rankingu', true, 'drugi', ostatniRanking)}${zamknij}</div>`;
+  pokaz(`<h2>Gracz</h2><div id="gracz"><p class="cichy">Wczytuję…</p></div>${wroc}`);
+  let html;
   try {
-    koniec = C.ranking(pole, l => { const r = $('#rlista'); if (r) r.innerHTML = !l.length ? '<p class="cichy">Nikogo tu jeszcze nie ma. Zajmij pierwsze miejsce.</p>'
-      : `<ol class="lista">${l.map((x, i) => `<li class="${x.uid === konto ? 'moj' : ''}"><span>${i + 1}</span><img src="assets/pracownik${Math.min(11, Math.max(0, x.avatar | 0)) + 1}.webp" alt=""><span>${esc(x.nick)}</span><span class="liczba">${ile(+x[pole] || 0)}</span></li>`).join('')}</ol>`; },
-    e => { const r = $('#rlista'); if (r) r.innerHTML = `<p class="blad">${esc(C.opisBledu(e))}</p>`; });
-  } catch { $('#rlista').innerHTML = '<p class="blad">Ranking jeszcze się ładuje. Spróbuj za chwilę.</p>'; }
+    const g = await C.gracz(u);
+    html = !g ? '<p>Ten gracz nie ma jeszcze wpisu w rankingu ogólnym.</p>' : `<div class="karta" style="grid-template-columns:64px 1fr;margin-bottom:12px">${awatar(g)}<div><h3>${esc(g.nick)}</h3><div class="cichy">${G.ranga(Math.floor(g.poziom))}, poziom mechanika ${Math.floor(g.poziom)}</div></div></div>
+      <dl class="staty">${Object.entries(D.BUDYNKI).map(([b, d]) => `<dt>${d.nazwa}</dt><dd>${g[b] ? `poziom ${+g[b]}` : 'brak danych'}</dd>`).join('')}</dl>`;
+  } catch (e) { html = `<p class="blad">${esc(C.opisBledu(e))}</p>`; }
+  const r = $('#gracz'); if (r) r.innerHTML = html;
+}
+// nagrody za zakończone tygodnie: sprawdzane po wejściu na konto i po zmianie tygodnia
+let sprawdzam = false, nastepnaProba = 0;
+async function sprawdzNagrody() {
+  const nr = D.nrTygodnia(t());
+  if (sprawdzam || !konto || !polaczenie || stop || okno.open || s.sprawdzonyTydzien >= nr - 1 || Date.now() < nastepnaProba
+    || t() < D.koniecTygodnia(nr - 1) + 90e3) return; // chwila na ostatnie wyniki
+  sprawdzam = true; const gra = s, wygrane = [];
+  try {
+    for (let w = Math.max(s.sprawdzonyTydzien + 1, nr - 3); w < nr; w++) for (const pole in TYG) {
+      const i = (await C.topTygodnia(w, pole)).findIndex(x => x.uid === konto);
+      if (i >= 0) wygrane.push({ pole, miejsce: i + 1, ile: D.NAGRODY_TOP[i] });
+    }
+    if (gra !== s || stop) return;
+    s.sprawdzonyTydzien = nr - 1;
+    const razem = wygrane.reduce((a, w) => a + w.ile, 0); s.klucze += razem; zapisz(true);
+    if (razem) pokaz(`<h2>Nagroda za ranking tygodniowy</h2><ul class="lista">${wygrane.map(w => `<li style="grid-template-columns:1fr auto;padding:8px 12px"><span style="text-align:left">${TYG[w.pole]}, miejsce ${w.miejsce}</span><span>+${klucze(w.ile)}</span></li>`).join('')}</ul><div class="rzad"><button class="guz" data-a="zamknij">Zabierz</button></div>`);
+  } catch { nastepnaProba = Date.now() + 60e3; } finally { sprawdzam = false; }
 }
 let wyborZapisu = null;
 const opisZapisu = x => `poziom ${x.poziom}, ${monety(x.zarobione)} łącznie`;
@@ -335,7 +375,7 @@ async function wejdzNaKonto() {
     if (!nick && nickPoZalozeniu) nick = await C.ustawNick(nickPoZalozeniu, null).catch(() => null);
     nickPoZalozeniu = null; laduje = false; tik(); zapisz(true);
     if (zGoscia) pamiec.usun(null);
-    if (!nick) oknoLogowania('pierwszyNick'); else dymek(`Cześć, ${nick}!`);
+    if (!nick) oknoLogowania('pierwszyNick'); else { dymek(`Cześć, ${nick}!`); sprawdzNagrody(); }
   } catch (e) {
     const lokalny = pamiec.daj(u); // bez sieci grasz dalej na zapisie z tego urządzenia
     if (lokalny && lokalny.idGry !== s.idGry) dymek('Brak połączenia. Konto wczyta się, gdy wróci internet.');
@@ -366,7 +406,7 @@ function tik() {
 s = wczytajAlbo(pamiec.daj(null));
 tik(); rysuj(true);
 setInterval(() => { tik(); rysuj(); }, 250);
-setInterval(() => zapisz(), 5000);
+setInterval(() => { zapisz(); sprawdzNagrody(); }, 5000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) zapisz(true); else { tik(); rysuj(true); } });
 addEventListener('pagehide', () => zapisz(true));
 

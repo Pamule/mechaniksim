@@ -13,16 +13,13 @@ Bez części 2 (Firebase) gra też działa, tylko bez kont i rankingu.
 
 ## 2. Firebase
 
-Możesz użyć tego samego projektu co w Dziesięciu Kluczach. Mechanik trzyma wszystko w osobnej gałęzi `mechaniksim`.
+Gra ma własny projekt Firebase: `mechaniksim`.
 
 1. Otwórz `firebase-config.js` i wklej dane z konsoli Firebase (**Ustawienia projektu > Twoje aplikacje**). Potrzebne jest też `databaseURL`.
 2. **Authentication > Sign-in method**: włącz **E-mail/hasło**.
 3. **Authentication > Settings > Authorized domains**: dodaj `TWOJ-LOGIN.github.io`.
-4. **Realtime Database > Rules**: dodaj reguły z `database.rules.json`.
+4. **Realtime Database > Rules**: usuń wszystko, wklej całą zawartość `database.rules.json` i kliknij **Publish**.
 
-> **Uwaga na reguły Dziesięciu Kluczy.** Jeśli używasz tego samego projektu, NIE podmieniaj całych reguł, bo zepsujesz tamtą grę.
-> Najpierw skopiuj obecne reguły w bezpieczne miejsce. Potem wklej tylko blok `"mechaniksim": { ... }` obok istniejących bloków wewnątrz `"rules"` i rozdziel je przecinkiem.
-> Jeśli na samej górze `"rules"` jest `".read": true` albo `".write": true`, obejmuje to także Mechanika i jego zabezpieczenia nie zadziałają.
 
 Dane z `firebase-config.js` mogą być publiczne. Bazy pilnują reguły, a nie ten plik.
 
