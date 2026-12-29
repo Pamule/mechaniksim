@@ -29,9 +29,12 @@ img{display:block;-webkit-user-drag:none;user-select:none;-webkit-user-select:no
 .zasoby span{color:var(--cichy)}
 #g-rank{padding:6px 9px;font-size:.9rem}
 .lvl{grid-column:1/-1;display:flex;gap:8px;align-items:center;font-size:.85rem;font-weight:600}
-.lvl .pasek{flex:1;height:8px}
+.lvl #g-nick{max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lvl b{white-space:nowrap;color:var(--lampa)}
+.lvl .exp{flex:1;height:22px;position:relative}
+.exp span{position:absolute;inset:0;display:grid;place-items:center;font-size:.78rem;font-weight:700;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000,0 1px 2px #000;white-space:nowrap}
 .pasek{background:var(--kontur);border-radius:6px;height:14px;overflow:hidden;border:2px solid var(--kontur)}
 .pasek i{display:block;height:100%;width:0;background:var(--zielony);border-radius:3px}
+.exp i{background:#2f8f3a}
 .pasek.zolty i{background:var(--lampa)}
 
 #ekran{flex:1;padding:12px 12px 24px}
