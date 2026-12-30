@@ -29,7 +29,7 @@ const monety = x => `${ile(x)} ${odm(x < 1e4 ? Math.floor(x) : 5, 'moneta', 'mon
 
 // ---------- stan ----------
 let s, nick = null, konto = null; // konto = uid, gdy zapis idzie do chmury
-let ekran = 'warsztat', tryb = 1, polaczenie = false, stop = false, odczep = null, laduje = false;
+let polka = 'sklep', ekran = 'warsztat', tryb = 1, polaczenie = false, stop = false, odczep = null, laduje = false;
 const klucz = u => `mechaniksim.zapis.${u || 'gosc'}`;
 const pamiec = {
   daj(u) { try { return JSON.parse(localStorage.getItem(klucz(u))); } catch { return null; } },
@@ -73,41 +73,67 @@ const czesciHtml = potrz => `<div class="czesci">${Object.entries(potrz).map(([i
   `<span class="czesc ${s.czesci[i] < n ? 'brak' : ''}" title="${D.CZESCI[i].nazwa}"><img src="assets/czesc${+i + 1}.webp" alt="${D.CZESCI[i].nazwa}">${s.czesci[i]}/${n}</span>`).join('')}</div>`;
 const guzPomin = (co, x) => { const k = G.kluczeZa(x.do, t()); return guz('pomin', `Pomiń za ${klucze(k)}`, s.klucze >= k, 'drugi', co); };
 
+const chipy = l => `<ul class="wymagania" style="margin-bottom:10px">${l.map(([a, b, c]) => `<li class="${b >= c ? 'ok' : ''}"><span class="sr">${b >= c ? 'Spełnione: ' : 'Brakuje: '}</span>${a} <b class="liczba">${ile(Math.min(b, c))}/${ile(c)}</b></li>`).join('')}</ul>`;
 const OPIS_BUD = {
-  warsztat: l => `${N} od klientów +${G.bonusWarsztatu(l)}%`, garaz: l => `Monety ze zleceń ${razy(Math.round(G.mnoznikGarazu(l) * 100) / 100)}`,
-  sklep: l => `Części tańsze o ${proc(G.znizkaSklepu(l))}`, dom: l => `Praca bez Ciebie do ${nf(D.limitOffline(l) / 3600, l % 2 ? 0 : 1)} godz.`,
+  firma: l => `Wszystko +${G.bonusFirmy(l)}%`, warsztat: l => `${N} od klientów +${proc(Math.round(G.bonusWarsztatu(l) * 10) / 10)}`, garaz: l => `Monety ze zleceń ${razy(Math.round(G.mnoznikGarazu(l) * 100) / 100)}`,
+  sklep: l => `Części tańsze o ${proc(Math.round(G.znizkaSklepu(l) * 100) / 100)}`, dom: l => `Praca bez Ciebie do ${czas(Math.round(D.limitOffline(l) / 60) * 60e3)}`,
 };
 function budynek(b) {
   const l = s.budynki[b], def = D.BUDYNKI[b], bud = s.budowy[b], glowa = `<div class="glowa"><h3>${def.nazwa}, poziom ${l}</h3><span class="cichy">${OPIS_BUD[b](l)}</span></div>`;
   if (l >= D.MAX_BUDYNEK) return `<section class="budynek">${glowa}<p class="cichy">Najwyższy poziom osiągnięty.</p></section>`;
+  const progF = b === 'firma' && D.PROGI_FIRMY.find(p => p.poziom === l + 1);
   if (bud) return `<section class="budynek">${glowa}${pasekCzasu(bud)}<div class="rzad"><span>Ulepszanie: ${odlicz(bud)}</span>${guzPomin(b, bud)}</div></section>`;
-  const cz = G.czesciBudynku(s, b), k = G.kosztBudynku(s, b), ok = G.maCzesci(s, cz);
-  const nowe = b === 'sklep' ? D.CZESCI.find(c => c.sklep === l + 1)?.nazwa : null, nast = s.opcje.findIndex(x => !x);
+  const cz = G.czesciBudynku(s, b), k = G.kosztBudynku(s, b), ok = G.maCzesci(s, cz), kolejka = G.wolnaKolejka(s, t()), sklad = b !== 'firma' || G.firmaGotowa(s);
+  const nowe = b === 'sklep' ? D.CZESCI.find(c => c.sklep === l + 1)?.nazwa : progF ? progF.opis : null, nast = s.opcje.findIndex(x => !x);
   const po = nast > 0 && G.wymagania(s, nast).find(w => w.co === b && !w.ok);
   return `<section class="budynek">${glowa}<p class="cichy">Następny poziom: ${OPIS_BUD[b](l + 1).replace(/^[A-ZŚĆŻŹŁ](?=[a-ząćęłńóśźż])/, c => c.toLowerCase())}${nowe ? `, odblokowuje: ${nowe}` : ''}<br>Czas ulepszania: ${czas(G.czasBudynku(s, b) * 1000)}${po ? `<br>Opcja ${D.OPCJE[nast].nazwa} wymaga poziomu ${po.trzeba}` : ''}</p>
-    ${Object.keys(cz).length ? czesciHtml(cz) + '<div style="height:8px"></div>' : ''}
-    ${guz('buduj', !ok ? 'Brakuje części, kup je w sklepie' : `Ulepsz za ${monety(k)}`, ok && s.monety >= k, '', b)}</section>`;
+    ${b === 'firma' ? `<p>Najpierw podnieś cały skład na poziom ${l + 1}:</p>${chipy(G.wymaganiaFirmy(s).map(w => [NAZWA_WYM[w.co], w.jest, w.trzeba]))}` : ''}
+    ${czesciHtml(cz)}<div style="height:8px"></div>
+    ${guz('buduj', `${!sklad ? 'Najpierw ulepsz skład firmy' : !kolejka ? 'Kolejka ulepszania zajęta' : !ok ? 'Brakuje części' : 'Ulepsz'}<small>${monety(k)}</small>`, sklad && kolejka && ok && s.monety >= k, '', b)}</section>`;
 }
 
 // ---------- ekrany: każdy zwraca listę sekcji ----------
-const MIEJSCA = { warsztat: 'Warsztat', garaz: 'Garaż', sklep: 'Sklep', ekipa: 'Pracownicy', dom: 'Dom' };
+const MIEJSCA = { firma: 'Firma', warsztat: 'Warsztat', garaz: 'Garaż', sklep: 'Sklep', ekipa: 'Pracownicy', dom: 'Dom' };
 const uwaga = {
-  warsztat: () => G.moznaReset(s),
+  firma: () => G.wolnaKolejka(s, t()),
+  warsztat: () => G.moznaReset(s) || s.opcje.some((l, i) => !l && s.opcje[i - 1] > 0 && G.moznaOdblokowac(s, i)),
   garaz: () => s.zlecenie ? s.zlecenie.do <= t() : s.energia >= D.ZLECENIE_MAX, sklep: () => G.skrzynkaGotowa(s, t()),
   ekipa: () => G.wybory(s) > 0, dom: () => G.doOdebrania(s).length > 0,
 };
-const NAZWA_WYM = { warsztat: 'Warsztat', sklep: 'Sklep', garaz: 'Garaż', dom: 'Dom', mechanik: 'Poziom mechanika', ekipa: 'Pracownicy' };
+const NAZWA_WYM = { firma: 'Firma', szkolenia: 'Suma poziomów pracowników', warsztat: 'Warsztat', sklep: 'Sklep', garaz: 'Garaż', dom: 'Dom', mechanik: 'Poziom mechanika', ekipa: 'Pracownicy' };
 const wymaganiaHtml = i => `<ul class="wymagania caly">${G.wymagania(s, i).map(w => `<li class="${w.ok ? 'ok' : ''}"><span class="sr">${w.ok ? 'Spełnione: ' : 'Brakuje: '}</span>${w.co === 'poprzednia' ? D.OPCJE[i - 1].nazwa : NAZWA_WYM[w.co]} <b class="liczba">${Math.min(w.jest, w.trzeba)}/${w.trzeba}</b></li>`).join('')}</ul>`;
+const odblokowanieHtml = i => {
+  const o = s.odblokowanie;
+  if (o?.i === i) return `<div class="caly">${pasekCzasu(o)}<div class="rzad" style="margin-top:8px"><span>Odblokowanie: ${odlicz(o)}</span>${guzPomin('odblokowanie', o)}</div></div>`;
+  return G.moznaOdblokowac(s, i) ? `<div class="caly rzad" style="margin-top:6px">${guz('odblokuj', `Odblokuj<small>${czas(D.CZAS_OPCJI[i] * 1000)}</small>`, true, 'zielony', i)}</div>` : '';
+};
+const kolejkaHtml = () => {
+  const now = t(), akt = Object.entries(s.budowy), stala = s.kolejka2 === -1, dr = G.druga(s, now), wolne = (dr ? 2 : 1) - akt.length;
+  return `<section class="budynek"><div class="glowa"><h3>Kolejka ulepszania</h3><span class="cichy">${dr ? '2 miejsca' : '1 miejsce'}</span></div>
+    ${akt.map(([b, x]) => `<div style="margin-top:8px"><b>${D.BUDYNKI[b].nazwa}, poziom ${s.budynki[b] + 1}</b>${pasekCzasu(x)}<div class="rzad"><span>Zostało: ${odlicz(x)}</span>${guzPomin(b, x)}</div></div>`).join('')}
+    ${wolne > 0 ? `<p>${akt.length ? 'Drugie miejsce jest wolne.' : 'Kolejka jest wolna. Wybierz, co ulepszyć.'}</p>` : ''}
+    ${stala ? '<p class="cichy">Druga kolejka jest Twoja na stałe.</p>' : `<h3 style="margin-top:12px">Druga kolejka</h3><p class="cichy">${dr ? `Działa jeszcze: ${odlicz({ do: s.kolejka2 })}. Kolejny zakup dolicza dni.` : 'Pozwala ulepszać dwa budynki naraz.'}</p>
+    <div class="kolejki">${D.KOLEJKI.map((k, i) => guz('kolejka', `${k.dni ? `${k.dni} dni` : 'Na stałe'}<small>${klucze(k.klucze)}</small>`, s.klucze >= k.klucze, 'drugi', i)).join('')}</div>`}</section>`;
+};
 const EKRANY = {
+  firma: () => { const cel = s.budynki.firma + 1, wp = G.wymaganiaFirmy(s).at(-1); return [
+    ['tyt', '<h1>Firma</h1>'],
+    ['bud', budynek('firma')],
+    ['kol', kolejkaHtml()],
+    ['sklad', `<h2>Skład firmy</h2><div class="siatka">${D.SKLAD_FIRMY.map(b => { const l = s.budynki[b], x = s.budowy[b];
+      return `<div class="karta" style="grid-template-columns:1fr auto"><div><h3>${D.BUDYNKI[b].nazwa}, poziom ${l}</h3><div class="cichy">${x ? `Ulepszanie: ${odlicz(x)}` : s.budynki.firma >= D.MAX_BUDYNEK ? OPIS_BUD[b](l) : l >= cel ? `Gotowe na Firmę ${cel}` : `Firma ${cel} wymaga poziomu ${cel}`}</div></div>${guz('idz', 'Otwórz', true, 'drugi', b)}</div>`; }).join('')}
+      <div class="karta" style="grid-template-columns:1fr auto"><div><h3>Pracownicy, suma poziomów ${wp.jest}</h3><div class="cichy">${s.budynki.firma >= D.MAX_BUDYNEK || wp.ok ? `Gotowe${s.budynki.firma < D.MAX_BUDYNEK ? ` na Firmę ${cel}` : ''}` : `Firma ${cel} wymaga sumy ${wp.trzeba}`}</div></div>${guz('idz', 'Otwórz', true, 'drugi', 'ekipa')}</div></div>`],
+    ['progi', `<section class="budynek"><h3>Nagrody za poziom Firmy</h3><p class="cichy">Każdy poziom daje +${D.BONUS_FIRMY}% do ${N}, monet i EXP. Dodatkowo:</p><dl class="staty">${D.PROGI_FIRMY.map(p => `<dt class="${s.budynki.firma >= p.poziom ? 'mam' : ''}">${p.opis}</dt><dd>${s.budynki.firma >= p.poziom ? 'masz' : `poziom ${p.poziom}`}</dd>`).join('')}</dl></section>`],
+  ]; },
   warsztat: () => {
     const opcje = D.OPCJE.map((o, i) => {
       const l = s.opcje[i], brak = G.zamknieta(s, i);
       if (brak && !s.opcje[i - 1]) return ''; // pokazuj tylko najbliższą zamkniętą
       const n = G.ileKupic(s, i, tryb), k = G.kosztOpcji(i, l, n), prog = D.PROGI_X2.find(p => p > l);
       return `<div class="karta ${brak ? 'zamknieta' : ''}"><img src="assets/opcja${i + 1}.webp" alt=""><div><h3>${o.nazwa}</h3>
-        ${brak ? `<div class="cichy">Da +${n2o(o.zysk * G.mnoznik(s))} za klienta. Do odblokowania:</div>` : `<div class="cichy">${l ? `Poziom ${l}, +${n2o(G.zyskOpcji(i, l) * G.mnoznik(s))}` : `Da +${n2o(o.zysk * G.mnoznik(s))}`} za klienta</div>
+        ${brak ? `<div class="cichy">Da +${n2o(o.zysk * G.mnoznik(s))} za klienta. ${s.otwarte[i] ? 'Wymaga:' : `Odblokowanie trwa ${czas(D.CZAS_OPCJI[i] * 1000)}${G.spelnione(s, i) ? '.' : ', najpierw spełnij wymagania:'}`}</div>` : `<div class="cichy">${l ? `Poziom ${l}, +${n2o(G.zyskOpcji(i, l) * G.mnoznik(s))}` : `Da +${n2o(o.zysk * G.mnoznik(s))}`} za klienta</div>
         ${prog && l ? `<div class="cichy">x2 od poziomu ${prog}</div>` : ''}`}</div>
-        ${brak ? wymaganiaHtml(i) : l >= D.MAX_OPCJA ? '<b>MAX</b>' : guz('opcja', `+${n}<small>${n2o(k)}</small>`, s.n2o >= k, '', i)}</div>`;
+        ${brak ? wymaganiaHtml(i) + odblokowanieHtml(i) : l >= D.MAX_OPCJA ? '<b>MAX</b>' : guz('opcja', `+${n}<small>${n2o(k)}</small>`, s.n2o >= k, '', i)}</div>`;
     }).join('');
     const otw = G.odblokowane(s), nitroOn = s.nitroDo > t();
     return [
@@ -124,35 +150,39 @@ const EKRANY = {
     ];
   },
   garaz: () => {
+    const ce = G.cenaEnergii(s), zostalo = D.CENY_ENERGII.length - s.dzis.energia;
     const z = s.zlecenie, nagr = o => { const n = o.nagroda || G.nagrodaZlecenia(s, o); return `${monety(n.monety)}, ${ile(n.exp)} EXP${n.klucze ? `, ${klucze(n.klucze)}` : ''}`; };
     return [
       ['tyt', '<h1>Garaż</h1>'],
-      ['en', `<section class="budynek"><div class="glowa"><h3>Energia ${s.energia}/${D.ENERGIA_MAX}</h3><span class="cichy">O północy wraca do ${D.ENERGIA_MAX}</span></div><div class="pasek zolty"><i style="width:${Math.min(100, s.energia)}%"></i></div>
-        ${guz('energia', `Dodaj ${D.ENERGIA_PAKIET} energii za ${klucze(D.ENERGIA_KLUCZE)}`, s.klucze >= D.ENERGIA_KLUCZE, 'drugi')}</section>`],
-      ['akt', !z ? '' : `<section class="budynek" style="background:var(--blat2)"><h3>${z.nazwa}</h3><p class="cichy">${nagr(z)}</p>${pasekCzasu(z)}<div class="rzad">${z.do <= t() ? guz('odbierz', 'Odbierz nagrodę', true, 'zielony') : `<span>Zostało: ${odlicz(z)}</span>${guzPomin('zlecenie', z)}`}</div></section>`],
-      ['of', `<div class="tryb"><h2>Zlecenia</h2>${guz('oferty', 'Wymień za 1 klucz', s.klucze > 0, 'drugi')}</div><div class="siatka">${s.oferty.map((o, i) => { const cz = G.maCzesci(s, o.czesci), en = s.energia >= o.min;
-        return `<div class="karta" style="grid-template-columns:1fr auto"><div><h3>${o.nazwa}</h3><div class="rodzaj r-${o.rodzaj}">${D.RODZAJE[o.rodzaj].nazwa}</div><div class="cichy">${czas(G.czasZlecenia(s, o) * 1000)}, ${o.min} ${odm(o.min, 'punkt', 'punkty', 'punktów')} energii</div><div class="cichy">${nagr(o)}</div>${czesciHtml(o.czesci)}</div>
-        ${guz('zlecenie', z ? 'Garaż zajęty' : !cz ? 'Brak części' : !en ? 'Za mało energii' : 'Zacznij', !z && cz && en, '', i)}</div>`; }).join('')}</div>`],
       ['bud', budynek('garaz')],
+      ['en', `<section class="budynek"><div class="glowa"><h3>Energia ${s.energia}/${G.energiaMax(s)}</h3><span class="cichy">O północy wraca do ${G.energiaMax(s)}</span></div><div class="pasek zolty"><i style="width:${Math.min(100, s.energia / G.energiaMax(s) * 100)}%"></i></div>
+        ${guz('energia', ce ? `Dodaj ${D.ENERGIA_PAKIET} energii za ${klucze(ce)}<small>Dziś zostało: ${zostalo} z ${D.CENY_ENERGII.length}</small>` : 'Wykorzystane na dziś, wróć jutro', !!ce && s.klucze >= ce, 'drugi')}</section>`],
+      ['akt', !z ? '' : `<section class="budynek" style="background:var(--blat2)"><h3>${z.nazwa}</h3><p class="cichy">${nagr(z)}</p>${pasekCzasu(z)}<div class="rzad">${z.do <= t() ? guz('odbierz', 'Odbierz nagrodę', true, 'zielony') : `<span>Zostało: ${odlicz(z)}</span>${guzPomin('zlecenie', z)}`}</div></section>`],
+      ['of', `<div class="tryb"><h2>Zlecenia</h2>${guz('oferty', 'Wymień za 1 klucz', s.klucze > 0, 'drugi')}</div><div class="siatka">${s.oferty.map((o, i) => { const en = s.energia >= o.min;
+        return `<div class="karta" style="grid-template-columns:1fr auto"><div><h3>${o.nazwa}</h3><div class="cichy">${czas(G.czasZlecenia(s, o) * 1000)}, ${o.min} ${odm(o.min, 'punkt', 'punkty', 'punktów')} energii</div><div class="cichy">${nagr(o)}</div><div class="cichy">Szansa na część: ${Math.round(D.szansaCzesci(o.min) * 100)}%</div></div>
+        ${guz('zlecenie', z ? 'Garaż zajęty' : !en ? 'Za mało energii' : 'Zacznij', !z && en, '', i)}</div>`; }).join('')}</div>`],
     ];
   },
-  sklep: () => [
-    ['tyt', '<h1>Sklep</h1><div style="height:10px"></div><img class="baner" src="assets/sklep.webp" alt="Sprzedawca za ladą sklepu z częściami">'],
-    ['skrz', `<h2>Skrzynki</h2><div class="siatka">${Object.entries(D.SKRZYNKI).map(([id, k]) => { const wolna = G.skrzynkaGotowa(s, t()), zost = D.SKRZYNKA_DZIENNIE - s.dzis.skrzynki;
+  sklep: () => { const cz = polka === 'sklep'; return [
+    ['tyt', '<h1>Sklep</h1>'],
+    ['zak', `<div class="wybor polki" role="group" aria-label="Dział sklepu">${[['sklep', 'Sklep'], ['skrzynki', 'Skrzynki']].map(([k, n]) => `<button data-a="polka" data-b="${k}" aria-pressed="${polka === k}">${n}${k === 'skrzynki' && !(polka === k) && G.skrzynkaGotowa(s, t()) ? '<i class="znak"></i><span class="sr"> (darmowa czeka)</span>' : ''}</button>`).join('')}</div>`],
+    ['baner', !cz ? '' : '<img class="baner" src="assets/sklep.webp" alt="Sprzedawca za ladą sklepu z częściami">'],
+    ['skrz', cz ? '' : `<div class="siatka">${Object.entries(D.SKRZYNKI).map(([id, k]) => { const wolna = G.skrzynkaGotowa(s, t()), zost = G.skrzynkiDziennie(s) - s.dzis.skrzynki;
       return `<div class="karta" style="grid-template-columns:1fr auto"><div><h3>${k.nazwa}</h3><div class="cichy">${k.opis}</div></div>${id === 'podstawowa'
         ? guz('skrzynka', wolna ? `Otwórz<small>Dziś zostało: ${zost}</small>` : zost ? `Za ${odlicz({ do: s.skrzynkaOd })}` : 'Wróć jutro', wolna, 'zielony', id)
         : guz('skrzynka', `Otwórz<small>${klucze(k.klucze)}</small>`, s.klucze >= k.klucze, '', id)}</div>`; }).join('')}</div>`],
-    ['bud', budynek('sklep')],
-    ['cz', `<div class="tryb"><h2>Części</h2><div class="wybor" role="group" aria-label="Ile sztuk kupować">${[1, 10].map(m => `<button data-a="tryb" data-b="${m}" aria-pressed="${(tryb === 'max' ? 10 : tryb) === m}">x${m}</button>`).join('')}</div></div>
-      <p class="cichy">Części drożeją z każdym poziomem warsztatu. Ulepszaj sklep, żeby mieć zniżkę.</p>
+    ['bud', cz ? budynek('sklep') : ''],
+    ['cz', !cz ? '' : `<div class="tryb"><h2>Części</h2><div class="wybor" role="group" aria-label="Ile sztuk kupować">${[1, 10].map(m => `<button data-a="tryb" data-b="${m}" aria-pressed="${(tryb === 'max' ? 10 : tryb) === m}">x${m}</button>`).join('')}</div></div>
+      <p class="cichy">Potrzebujesz ich do ulepszania wszystkich budynków. Trafiają się też w zleceniach i skrzynkach. Części drożeją z każdym poziomem warsztatu, a sklep daje zniżkę.</p>
       ${D.KLASY.map((nazwa, kl) => `<h3 class="klasa k${kl}">${nazwa}</h3><div class="siatka">${D.CZESCI.map((c, i) => { if (c.klasa !== kl) return ''; const n = tryb === 1 ? 1 : 10, k = G.cenaCzesci(s, i, n), ok = G.dostepnaCzesc(s, i);
-        return `<div class="karta k${kl} ${ok ? '' : 'zamknieta'}"><img src="assets/czesc${i + 1}.webp" alt=""><div><h3>${c.nazwa}</h3><div class="cichy">Masz ${s.czesci[i]}</div>${ok ? '' : `<div class="cichy">Wymaga: sklep ${c.sklep} poziom</div>`}</div>${ok ? guz('czesc', `+${n}<small>${ile(k)}</small>`, s.monety >= k, '', i) : ''}</div>`; }).join('')}</div>`).join('')}`],
-  ],
+        return `<div class="karta k${kl} ${ok ? '' : 'zamknieta'}"><img src="assets/czesc${i + 1}.webp" alt=""><div><h3>${c.nazwa}</h3><div class="cichy">Masz ${s.czesci[i]}</div>${ok ? '' : `<div class="cichy">Wymaga: sklep ${c.sklep} poziom</div>`}</div>${ok ? guz('czesc', `+${n}<small>${ile(k)}</small>`, s.monety >= k, '', i) : ''}${G.moznaLaczyc(s, i) ? `<div class="caly rzad" style="margin-top:6px">${guz('polacz', `Połącz ${D.LACZENIE} w 1: ${D.CZESCI[i + 1].nazwa}`, true, 'drugi', i)}</div>` : ''}</div>`; }).join('')}</div>`).join('')}`],
+  ]; },
   ekipa: () => {
     const w = G.wybory(s), nast = D.POZIOMY_WYBORU[s.pracownicy.filter(Boolean).length];
     const wartosc = (i, l) => D.OPIS_BONUSU[D.PRACOWNICY[i].typ].replace('%', proc(Math.round(G.bonusZBoostem(s, i, l) * 100) / 100)), be = G.boostEkipy(s);
     return [
-      ['ekipa', `<h1>Pracownicy</h1><p class="cichy" style="margin:8px 0 12px">${w > 0 ? `Możesz teraz zatrudnić ${w} ${odm(w, 'osobę', 'osoby', 'osób')}. Wybierz, kogo chcesz.` : nast ? `Następny wybór na ${nast} poziomie mechanika.` : 'Masz pełną ekipę.'} Szkolenie kosztuje monety z garażu.</p>
+      ['ekipa', `<h1>Pracownicy</h1><p class="cichy" style="margin:8px 0 12px">${w > 0 ? `Możesz teraz zatrudnić ${w} ${odm(w, 'osobę', 'osoby', 'osób')}. ` : nast ? `Następny wybór na ${nast} poziomie mechanika.` : 'Masz pełną ekipę.'} Szkolenie kosztuje monety z garażu.</p>
+        <section class="budynek" style="margin:0 0 12px"><h3>Kiedy dochodzi nowy pracownik</h3><p class="cichy">Na każdym z tych poziomów mechanika zatrudniasz jedną osobę. Kogo, decydujesz sam: kolejność jest dowolna, więc każdy może rozwijać warsztat po swojemu.</p><ul class="wymagania progi">${D.POZIOMY_WYBORU.map(p => `<li class="${s.poziom >= p ? 'ok' : ''}"><span class="sr">${s.poziom >= p ? 'Osiągnięty: ' : 'Przed Tobą: '}</span><b class="liczba">${p}</b></li>`).join('')}</ul></section>
         <section class="budynek" style="margin:0 0 12px"><h3>Boost od ${N}: +${proc(be)}</h3><p class="cichy" style="margin-bottom:0">${be ? `Tyle silniejsze są bonusy wszystkich pracowników. Im więcej ${N} na koncie, tym większy boost.` : `Zbierz ${n2o(D.BOOST_OD)} w warsztacie, żeby wzmocnić bonusy wszystkich pracowników.`}</p></section>
         <div class="ekipa">${D.PRACOWNICY.map((p, i) => { const l = s.pracownicy[i], sz = s.szkolenie?.i === i, k = D.kosztPracownika(i, l);
           return `<div class="osoba ${l ? '' : 'brak'}"><img src="assets/pracownik${i + 1}.webp" alt=""><div><h3>${p.rola}${l ? `, ${l}` : ''}</h3><div class="cichy">${wartosc(i, l || 1)}</div>
@@ -224,7 +254,6 @@ function klikniecie(x, y) {
 function gotowyKlient(k) {
   if (!k) return;
   wzlot(16, 70, `+${n2o(k.zysk)}, +${ile(k.exp)} EXP`, true);
-  if (k.klucz) dymek('Klient zostawił klucz');
 }
 document.addEventListener('pointerdown', e => {
   palec = true;
@@ -240,16 +269,21 @@ const nagrodaHtml = n => `<ul class="lista">${[['EXP', ile(n.exp)], n.energia &&
 const AKCJE = {
   zamknij: () => okno.close(),
   idz: b => { ekran = b; okno.open && okno.close(); rysuj(true); scrollTo(0, 0); },
+  polka: b => { polka = b; },
   tryb: b => { tryb = b === 'max' ? b : +b; },
+  odblokuj: b => G.odblokuj(s, +b, t()),
   opcja: b => G.kupOpcje(s, +b, tryb),
   buduj: b => G.ulepszBudynek(s, b, t()),
   pomin: b => { if (G.pomin(s, b, t())) tik(); },
   nitro: () => G.wlaczNitro(s, t()),
+  polacz: b => G.polacz(s, +b),
+  kolejka: b => { const k = D.KOLEJKI[b]; pokaz(`<h2>Druga kolejka</h2><p>Kupujesz drugą kolejkę ${k.dni ? `na ${k.dni} dni` : 'na stałe'} za ${klucze(k.klucze)}. Masz ${klucze(s.klucze)}.</p><div class="rzad">${guz('kolejkaTak', `Kup za ${klucze(k.klucze)}`, s.klucze >= k.klucze, '', b)}${zamknij}</div>`); },
+  kolejkaTak: b => { okno.close(); if (G.kupKolejke(s, +b, t())) { dymek('Druga kolejka działa'); zapisz(true); } },
   czesc: b => G.kupCzesc(s, +b, tryb === 1 ? 1 : 10),
   energia: () => G.kupEnergie(s),
   oferty: () => G.noweOferty(s),
   zlecenie: b => G.zacznijZlecenie(s, +b, t()),
-  odbierz: () => { const n = G.odbierzZlecenie(s, t()); if (n) dymek(`+${monety(n.monety)}, +${ile(n.exp)} EXP${n.klucze ? `, +${klucze(n.klucze)}` : ''}`); },
+  odbierz: () => { const n = G.odbierzZlecenie(s, t()); if (n) dymek(`+${monety(n.monety)}, +${ile(n.exp)} EXP${n.klucze ? `, +${klucze(n.klucze)}` : ''}`); for (const i in n?.czesci) dymek(`Część ze zlecenia: ${D.CZESCI[i].nazwa}, ${n.czesci[i]} szt.`); },
   skrzynka: b => { const n = G.otworzSkrzynke(s, b, t()); if (n) pokaz(`<h2>${D.SKRZYNKI[b].nazwa}</h2>${nagrodaHtml(n)}<div class="rzad"><button class="guz" data-a="zamknij">Zabierz</button></div>`); },
   zatrudnij: b => G.zatrudnij(s, +b),
   szkol: b => G.szkol(s, +b, t()),
@@ -260,7 +294,7 @@ const AKCJE = {
   nowaTak: () => { okno.close(); s = G.nowaGra(t()); zapisz(true); AKCJE.idz('warsztat'); },
   avatar: () => pokaz(`<h2>Avatar</h2><p class="cichy">Do wyboru masz siebie i zatrudnione osoby.</p><div class="awatary">${D.PRACOWNICY.map((p, i) => `<button data-a="avatarUstaw" data-b="${i}" aria-label="${p.rola}" aria-pressed="${s.avatar === i}" ${i === 0 || s.pracownicy[i] ? '' : 'disabled'}><img src="assets/pracownik${i + 1}.webp" alt=""></button>`).join('')}</div><div class="rzad">${zamknij}</div>`),
   avatarUstaw: b => { s.avatar = +b; okno.close(); zapisz(true); },
-  staty: () => pokaz(`<h2>Statystyki</h2><dl class="staty">${[[`${N} za klienta`, ile(G.zaKlienta(s, t()))], ['Czas naprawy bez klikania', G.tempo(s) ? czas(G.czasKlienta(s) * 1000) : 'brak'], ['Monety łącznie', ile(s.zarobione)], [`${N} łącznie`, ile(s.n2oRazem)], ['Naprawieni klienci', ile(s.klienci)], ['Gwiazdki od klientów', ile(s.gwiazdki)], ['Kliknięcia', ile(s.klikniecia)], ['Zlecenia w garażu', ile(s.wykonane)], ['Klienci w tym tygodniu', ile(s.tydz.klienci)], ['Zlecenia w tym tygodniu', ile(s.tydz.zlecenia)], ['Resety warsztatu', s.resety], [`Boost do ${N}`, razy(s.boost)], ['Klucze z napraw dzisiaj', `${s.dzis.klucze}/${D.KLUCZE_Z_NAPRAW}`]].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl><div class="rzad">${zamknij}</div>`),
+  staty: () => pokaz(`<h2>Statystyki</h2><dl class="staty">${[[`${N} za klienta`, ile(G.zaKlienta(s, t()))], ['Czas naprawy bez klikania', G.tempo(s) ? czas(G.czasKlienta(s) * 1000) : 'brak'], ['Monety łącznie', ile(s.zarobione)], [`${N} łącznie`, ile(s.n2oRazem)], ['Naprawieni klienci', ile(s.klienci)], ['Gwiazdki od klientów', ile(s.gwiazdki)], ['Kliknięcia', ile(s.klikniecia)], ['Zlecenia w garażu', ile(s.wykonane)], ['Klienci w tym tygodniu', ile(s.tydz.klienci)], ['Zlecenia w tym tygodniu', ile(s.tydz.zlecenia)], ['Resety warsztatu', s.resety], [`Boost do ${N}`, razy(s.boost)]].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl><div class="rzad">${zamknij}</div>`),
   ranking: () => pokazRanking('ogolny'),
   rankingPole: b => pokazRanking(b),
   gracz: b => pokazGracza(b),
@@ -388,7 +422,7 @@ function utracone() {
 }
 
 // ---------- pętla ----------
-const NAZWA_GOTOWE = { warsztat: 'Warsztat ulepszony', garaz: 'Garaż ulepszony', sklep: 'Sklep ulepszony', dom: 'Dom ulepszony', pracownik: 'Szkolenie skończone' };
+const NAZWA_GOTOWE = { firma: 'Firma ulepszona', warsztat: 'Warsztat ulepszony', garaz: 'Garaż ulepszony', sklep: 'Sklep ulepszony', dom: 'Dom ulepszony', pracownik: 'Szkolenie skończone', opcja: 'Nowa opcja warsztatu odblokowana' };
 let poziomByl = 0;
 function tik() {
   if (stop || laduje) return;
@@ -399,11 +433,16 @@ function tik() {
     delete s.przeniesiony; zapisz(true);
     pokaz(`<h2>Nowe zasady</h2><p>Monety zarabiasz teraz tylko na zleceniach w garażu. Warsztat daje ${N}: kupujesz za nie opcje, a zapas na koncie wzmacnia pracowników.</p><p>Budynki, pracownicy, części, klucze i poziom zostały. Monety przeliczyliśmy na nową skalę, a stary bonus z resetów zamienił się w boost ${razy(s.boost)}.</p><div class="rzad"><button class="guz" data-a="zamknij">Gramy</button></div>`);
   }
+  if (s.nowaFirma && !okno.open) {
+    delete s.nowaFirma; zapisz(true);
+    pokaz(`<h2>Nowość: Firma</h2><p>Firma to teraz Twój główny cel. Żeby ją ulepszyć, podnieś najpierw Warsztat, Garaż, Sklep, Dom i pracowników.</p><p>Budynki mają 50 poziomów zamiast 25. Twoje poziomy przeliczyliśmy tak, że bonusy zostały takie same. Ulepszasz jeden budynek naraz, a drugą kolejkę możesz kupić za klucze.</p><p>Części nie są już potrzebne do zleceń, tylko do ulepszania budynków.</p><div class="rzad"><button class="guz" data-a="zamknij">Gramy</button></div>`);
+  }
   gotowe.forEach(g => dymek(NAZWA_GOTOWE[g]));
   if (poziomByl && s.poziom > poziomByl && D.POZIOMY_WYBORU.some(p => p > poziomByl && p <= s.poziom)) dymek('Możesz zatrudnić nowego pracownika');
   poziomByl = s.poziom;
 }
 s = wczytajAlbo(pamiec.daj(null));
+if (s.klikniecia >= 5) ekran = 'firma';
 tik(); rysuj(true);
 setInterval(() => { tik(); rysuj(); }, 250);
 setInterval(() => { zapisz(); sprawdzNagrody(); }, 5000);

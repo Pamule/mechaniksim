@@ -60,16 +60,19 @@
             ".validate": "newData.val() === now"
           },
           "warsztat": {
-            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 25"
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 50"
           },
           "garaz": {
-            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 25"
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 50"
           },
           "sklep": {
-            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 25"
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 50"
           },
           "dom": {
-            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 25"
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 50"
+          },
+          "firma": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 50"
           },
           "$inne": {
             ".validate": false
